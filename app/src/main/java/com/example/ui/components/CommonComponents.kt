@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Pause
@@ -156,10 +156,10 @@ fun ProgramCreationChoiceSheet(
                 modifier = Modifier.padding(top = 4.dp)
             ) {
                 Icon(
-                    Icons.Filled.AutoAwesome,
+                    Icons.Filled.Bolt,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(20.dp)
                 )
                 Text(
                     text = "برنامه پیش‌فرض اصولی (سطح خود را انتخاب کنید):",
@@ -242,14 +242,25 @@ fun RadinCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val borderColor = if (highlightBorder) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+    val borderBrush = if (highlightBorder) {
+        Brush.linearGradient(
+            listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f),
+                MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)
+            )
+        )
     } else {
-        MaterialTheme.colorScheme.outlineVariant
+        Brush.linearGradient(
+            listOf(
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.9f),
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+            )
+        )
     }
     val cardModifier = if (onClick != null) {
         modifier
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
     } else {
         modifier
@@ -257,10 +268,10 @@ fun RadinCard(
 
     Card(
         modifier = cardModifier,
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        border = BorderStroke(if (highlightBorder) 1.5.dp else 1.dp, borderColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (highlightBorder) 6.dp else 2.dp),
+        border = BorderStroke(if (highlightBorder) 1.6.dp else 1.dp, borderBrush),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (highlightBorder) 8.dp else 3.dp),
         content = content
     )
 }

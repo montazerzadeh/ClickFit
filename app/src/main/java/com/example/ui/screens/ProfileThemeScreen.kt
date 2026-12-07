@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -408,16 +409,23 @@ fun ProfileThemeScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(18.dp)
-                                                        .clip(CircleShape)
-                                                        .background(primarySwatch)
+                                                        .size(width = 34.dp, height = 18.dp)
+                                                        .clip(RoundedCornerShape(9.dp))
+                                                        .background(
+                                                            Brush.horizontalGradient(
+                                                                listOf(
+                                                                    Color(theme.gradientStartHex),
+                                                                    Color(theme.gradientEndHex)
+                                                                )
+                                                            )
+                                                        )
                                                 )
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(18.dp)
+                                                        .size(16.dp)
                                                         .clip(CircleShape)
                                                         .background(secondarySwatch)
                                                 )

@@ -79,43 +79,6 @@ enum class AthleteTier(
     }
 }
 
-enum class AiProvider(
-    val titleFa: String,
-    val shortTitleFa: String,
-    val portalUrl: String,
-    val registerHintFa: String
-) {
-    GEMINI_BUILTIN(
-        titleFa = "جمنای آماده (کلیک فیت)",
-        shortTitleFa = "جمنای آماده",
-        portalUrl = "https://aistudio.google.com/apikey",
-        registerHintFa = "بدون نیاز به کلید؛ متصل به جمنای ابری کلیک فیت"
-    ),
-    GEMINI_PERSONAL(
-        titleFa = "جمنای با حساب جیمیل / کلید شخصی",
-        shortTitleFa = "جمنای + جیمیل",
-        portalUrl = "https://aistudio.google.com/apikey",
-        registerHintFa = "اتصال جیمیل یا وارد کردن کلید شخصی Google AI Studio"
-    ),
-    OPENAI_CHATGPT(
-        titleFa = "چت‌جی‌پی‌تی (OpenAI)",
-        shortTitleFa = "ChatGPT",
-        portalUrl = "https://platform.openai.com/api-keys",
-        registerHintFa = "ورود یا ثبت‌نام در OpenAI و دریافت کلید API"
-    ),
-    DEEPSEEK(
-        titleFa = "دیپ‌سیک (DeepSeek)",
-        shortTitleFa = "DeepSeek",
-        portalUrl = "https://platform.deepseek.com/api_keys",
-        registerHintFa = "ورود یا ثبت‌نام در DeepSeek و دریافت کلید API"
-    );
-
-    companion object {
-        fun safeValueOf(raw: String?): AiProvider =
-            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: GEMINI_BUILTIN
-    }
-}
-
 enum class TrainingSystem(
     val titleFa: String,
     val badgeFa: String,

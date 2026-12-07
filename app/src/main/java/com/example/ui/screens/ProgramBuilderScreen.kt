@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -78,7 +77,6 @@ import com.example.ui.components.TrainingSystemBadge
 import com.example.ui.theme.StatusCyan
 import com.example.ui.theme.StatusDanger
 import com.example.ui.theme.StatusSuccess
-import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.UiState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,14 +86,12 @@ fun ProgramBuilderScreen(
     customExercisesState: UiState<List<CustomExercise>>,
     athleteTier: AthleteTier,
     pendingDraftProgram: WorkoutProgram?,
-    aiLookupState: AiTaskState<com.example.data.ai.ExerciseLookupResult>,
     onConsumeDraftProgram: () -> Unit,
     onSaveProgram: (WorkoutProgram) -> Unit,
     onDeleteProgram: (String) -> Unit,
     onStartWorkout: (WorkoutProgram, WorkoutDay) -> Unit,
     onCreateClassicProgram: (Int, AthleteTier) -> Unit,
-    onSaveCustomExercise: (CustomExercise) -> Unit,
-    onSearchAiExercise: (String) -> Unit
+    onSaveCustomExercise: (CustomExercise) -> Unit
 ) {
     val programs = (programsState as? UiState.Success)?.data.orEmpty()
     val customExercises = (customExercisesState as? UiState.Success)?.data.orEmpty()
@@ -301,9 +297,7 @@ fun ProgramBuilderScreen(
         val targetDayIdx = showExercisePickerForDay!!
         ExercisePickerModalSheet(
             customExercises = customExercises,
-            aiLookupState = aiLookupState,
             onDismiss = { showExercisePickerForDay = null },
-            onSearchAi = onSearchAiExercise,
             onOpenCreateCustom = { showCustomExerciseDialog = true },
             onSelectExercise = { primary, system, partner ->
                 val curProg = editingProgram ?: return@ExercisePickerModalSheet
@@ -568,7 +562,7 @@ private fun ProgramEditorView(
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("انتخاب حرکت از دسته‌بندی عضلات و گیف‌های AI")
+                    Text("انتخاب حرکت از کتابخانه عضلات و سطوح")
                 }
             }
         }
@@ -579,9 +573,7 @@ private fun ProgramEditorView(
 @Composable
 private fun ExercisePickerModalSheet(
     customExercises: List<CustomExercise>,
-    aiLookupState: AiTaskState<com.example.data.ai.ExerciseLookupResult>,
     onDismiss: () -> Unit,
-    onSearchAi: (String) -> Unit,
     onOpenCreateCustom: () -> Unit,
     onSelectExercise: (ExerciseTemplate, TrainingSystem, ExerciseTemplate?) -> Unit
 ) {
@@ -687,23 +679,15 @@ private fun ExercisePickerModalSheet(
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("جستجوی حرکت (مثلاً پرس سینه، اسکوات...)") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    onClick = { onSearchAi(searchQuery) },
-                    enabled = searchQuery.isNotBlank(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
-                ) {
-                    Icon(Icons.Filled.AutoAwesome, contentDescription = "جستجو با AI", modifier = Modifier.size(18.dp))
-                }
-            }
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("جستجوی حرکت (مثلاً پرس سینه، اسکوات...)") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
 
             Text("سیستم تمرینی هنگام افزودن:", style = MaterialTheme.typography.labelLarge)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -755,23 +739,7 @@ private fun ExercisePickerModalSheet(
                 }
             }
 
-            if (aiLookupState is AiTaskState.Loading) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Text("هوش مصنوعی در حال جستجوی گیف و مشخصات حرکت از دیتابیس معتبر...", style = MaterialTheme.typography.bodyMedium)
-                }
-            } else if (aiLookupState is AiTaskState.Success && searchQuery.isNotBlank()) {
-                val found = aiLookupState.data.matchedTemplates
-                if (found.isNotEmpty()) {
-                    Text("نتایج یافته شده توسط هوش مصنوعی:", style = MaterialTheme.typography.labelLarge, color = StatusCyan)
-                }
-            }
-
-            val aiMatched = if (aiLookupState is AiTaskState.Success && searchQuery.isNotBlank()) {
-                aiLookupState.data.matchedTemplates
-            } else emptyList()
-
-            val displayList = (aiMatched + filtered).distinctBy { it.id }
+            val displayList = filtered.distinctBy { it.id }
 
             LazyColumn(
                 modifier = Modifier.height(300.dp),

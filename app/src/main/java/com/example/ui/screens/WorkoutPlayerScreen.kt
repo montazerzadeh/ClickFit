@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -75,6 +77,7 @@ import com.example.data.model.MuscleGroup
 import com.example.data.model.TrainingSystem
 import com.example.hardware.BleConnectionStatus
 import com.example.hardware.BleHeartRateState
+import com.example.hardware.WorkoutSoundPlayer
 import com.example.ui.components.AnimatedExerciseDemo
 import com.example.ui.components.RadinCard
 import com.example.ui.components.TrainingSystemBadge
@@ -83,6 +86,7 @@ import com.example.ui.theme.StatusCyan
 import com.example.ui.theme.StatusHeartRate
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusWarning
+import com.example.ui.theme.rememberBrandGradient
 import com.example.ui.viewmodel.ActiveWorkoutPlayerState
 import kotlinx.coroutines.flow.SharedFlow
 
@@ -107,14 +111,24 @@ fun WorkoutPlayerScreen(
     onOpenBleSettings: () -> Unit
 ) {
     val context = LocalContext.current
+    var soundEnabled by remember { mutableStateOf(true) }
 
     BackHandler {
         onOpenFinishSheet()
     }
 
+    LaunchedEffect(playerState.isResting, playerState.restRemainingSeconds, soundEnabled) {
+        if (soundEnabled && playerState.isResting && playerState.restRemainingSeconds in 1..3) {
+            WorkoutSoundPlayer.playCountdownTick(playerState.restRemainingSeconds)
+        }
+    }
+
     LaunchedEffect(restCompletedPulse) {
         restCompletedPulse.collect {
             triggerHapticPulse(context)
+            if (soundEnabled) {
+                WorkoutSoundPlayer.playRestFinishedChime()
+            }
         }
     }
 
@@ -171,12 +185,31 @@ fun WorkoutPlayerScreen(
                 }
             }
 
-            Button(
-                onClick = onOpenFinishSheet,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = StatusSuccess)
-            ) {
-                Text("پایان تمرین", fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(
+                    color = if (soundEnabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    shape = CircleShape
+                ) {
+                    IconButton(
+                        onClick = { soundEnabled = !soundEnabled },
+                        modifier = Modifier
+                            .size(42.dp)
+                            .testTag("workout_sound_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (soundEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                            contentDescription = if (soundEnabled) "قطع صدای تایمر" else "فعال‌سازی صدای تایمر",
+                            tint = if (soundEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Button(
+                    onClick = onOpenFinishSheet,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusSuccess)
+                ) {
+                    Text("پایان تمرین", fontWeight = FontWeight.Bold)
+                }
             }
         }
 
@@ -248,6 +281,8 @@ fun WorkoutPlayerScreen(
                     if (playerState.isResting) {
                         val restProgress = (playerState.restRemainingSeconds.toFloat() /
                             playerState.restTotalSeconds.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                        val isUrgentRest = playerState.restRemainingSeconds <= 3
+                        val timerAccent = if (isUrgentRest) StatusWarning else MaterialTheme.colorScheme.primary
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -255,13 +290,17 @@ fun WorkoutPlayerScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Filled.Timer, contentDescription = null, tint = timerAccent, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = "استراحت: ${playerState.restRemainingSeconds} ثانیه",
+                                        text = if (isUrgentRest) {
+                                            "آماده شو! ${playerState.restRemainingSeconds} ثانیه"
+                                        } else {
+                                            "استراحت: ${playerState.restRemainingSeconds} ثانیه"
+                                        },
                                         style = MaterialTheme.typography.titleMedium.copy(fontFamily = NumericDisplayFamily),
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = timerAccent
                                     )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -556,21 +595,35 @@ fun WorkoutPlayerScreen(
                                 )
                             }
 
-                            Button(
-                                onClick = onCompleteSet,
-                                shape = RoundedCornerShape(16.dp),
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(54.dp)
-                                    .testTag("complete_set_button")
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(rememberBrandGradient())
                             ) {
-                                Icon(Icons.Filled.CheckCircle, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "ثبت ست ${(completedSetsForCurrent + 1).coerceAtMost(totalSetsForCurrent)} و شروع تایمر استراحت",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Button(
+                                    onClick = {
+                                        if (soundEnabled) WorkoutSoundPlayer.playSetLoggedTone()
+                                        onCompleteSet()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color.Transparent,
+                                        contentColor = Color.White
+                                    ),
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("complete_set_button")
+                                ) {
+                                    Icon(Icons.Filled.CheckCircle, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "ثبت ست ${(completedSetsForCurrent + 1).coerceAtMost(totalSetsForCurrent)} و شروع تایمر استراحت",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
 
                             Row(

@@ -7,17 +7,32 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.core.AppAccentTheme
 
+val LocalAccentTheme = staticCompositionLocalOf { AppAccentTheme.VIOLET }
+
+@Composable
+fun rememberBrandGradient(alpha: Float = 1f): Brush {
+    val accent = LocalAccentTheme.current
+    return Brush.linearGradient(
+        listOf(
+            Color(accent.gradientStartHex).copy(alpha = alpha),
+            Color(accent.gradientEndHex).copy(alpha = alpha)
+        )
+    )
+}
+
 val RadinShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(30.dp)
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(32.dp)
 )
 
 @Composable
@@ -41,8 +56,8 @@ fun RadinFitTheme(
             onSecondary = Color(0xFF06151A),
             secondaryContainer = ObsidianSurfaceHighest,
             onSecondaryContainer = TextPrimary,
-            tertiary = primaryBright,
-            onTertiary = ObsidianBg,
+            tertiary = Color(accentTheme.gradientEndHex),
+            onTertiary = Color.White,
             background = ObsidianBg,
             onBackground = TextPrimary,
             surface = ObsidianSurface,
@@ -61,7 +76,7 @@ fun RadinFitTheme(
         val primaryColor = Color(accentTheme.lightPrimaryHex)
         val secondaryColor = Color(accentTheme.lightSecondaryHex)
         val containerColor = Color(accentTheme.lightContainerHex)
-        val brightAccent = Color(accentTheme.primaryHex)
+        val endAccent = Color(accentTheme.gradientEndHex)
 
         lightColorScheme(
             primary = primaryColor,
@@ -72,7 +87,7 @@ fun RadinFitTheme(
             onSecondary = Color.White,
             secondaryContainer = LightSurfaceHighest,
             onSecondaryContainer = LightTextPrimary,
-            tertiary = brightAccent,
+            tertiary = endAccent,
             onTertiary = Color.White,
             background = LightBg,
             onBackground = LightTextPrimary,
@@ -90,7 +105,10 @@ fun RadinFitTheme(
         )
     }
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    CompositionLocalProvider(
+        LocalLayoutDirection provides LayoutDirection.Rtl,
+        LocalAccentTheme provides accentTheme
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = RadinTypography,

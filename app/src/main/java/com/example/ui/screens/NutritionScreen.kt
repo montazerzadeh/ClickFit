@@ -27,7 +27,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Medication
@@ -40,7 +39,6 @@ import androidx.compose.material.icons.filled.Scale
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -89,7 +87,6 @@ import com.example.ui.theme.StatusCyan
 import com.example.ui.theme.StatusDanger
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusWarning
-import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.UiState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -98,16 +95,12 @@ fun NutritionScreen(
     profileState: UiState<UserProfile?>,
     mealsState: UiState<List<MealPlanEntry>>,
     supplementsState: UiState<List<SupplementEntry>>,
-    aiMealsState: AiTaskState<List<MealPlanEntry>>,
     waterCupsToday: Int,
     todayDateKey: String,
     initialTab: Int = 0,
     onAddMeal: (MealSlot, String, Int, Int, Int, Int, Int, String) -> Unit,
-    onAddBulkMeals: (List<MealPlanEntry>) -> Unit,
     onDeleteMeal: (String) -> Unit,
     onIncrementWater: (Int) -> Unit,
-    onGenerateAiMeals: (UserProfile?, Int, String, String) -> Unit,
-    onClearAiMeals: () -> Unit,
     onSaveSupplement: (SupplementEntry) -> Unit,
     onToggleSupplementTaken: (SupplementEntry) -> Unit,
     onToggleSupplementReminder: (SupplementEntry) -> Unit,
@@ -135,15 +128,11 @@ fun NutritionScreen(
             MealsAndMacrosTab(
                 profileState = profileState,
                 mealsState = mealsState,
-                aiMealsState = aiMealsState,
                 waterCupsToday = waterCupsToday,
                 todayDateKey = todayDateKey,
                 onAddMeal = onAddMeal,
-                onAddBulkMeals = onAddBulkMeals,
                 onDeleteMeal = onDeleteMeal,
-                onIncrementWater = onIncrementWater,
-                onGenerateAiMeals = onGenerateAiMeals,
-                onClearAiMeals = onClearAiMeals
+                onIncrementWater = onIncrementWater
             )
         } else {
             SupplementsAndRemindersTab(
@@ -163,15 +152,11 @@ fun NutritionScreen(
 private fun MealsAndMacrosTab(
     profileState: UiState<UserProfile?>,
     mealsState: UiState<List<MealPlanEntry>>,
-    aiMealsState: AiTaskState<List<MealPlanEntry>>,
     waterCupsToday: Int,
     todayDateKey: String,
     onAddMeal: (MealSlot, String, Int, Int, Int, Int, Int, String) -> Unit,
-    onAddBulkMeals: (List<MealPlanEntry>) -> Unit,
     onDeleteMeal: (String) -> Unit,
-    onIncrementWater: (Int) -> Unit,
-    onGenerateAiMeals: (UserProfile?, Int, String, String) -> Unit,
-    onClearAiMeals: () -> Unit
+    onIncrementWater: (Int) -> Unit
 ) {
     val profile = (profileState as? UiState.Success)?.data
     val meals = (mealsState as? UiState.Success)?.data.orEmpty()
@@ -195,7 +180,6 @@ private fun MealsAndMacrosTab(
 
     var showGramFoodSheet by remember { mutableStateOf(false) }
     var showManualMealSheet by remember { mutableStateOf(false) }
-    var showAiMealSheet by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -204,24 +188,13 @@ private fun MealsAndMacrosTab(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("برنامه غذایی امروز", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                        Text(
-                            "محاسبه دقیق کالری بر اساس گرم غذا یا ثبت دستی",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    OutlinedButton(onClick = { showAiMealSheet = true }) {
-                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("چینش با AI")
-                    }
+                Column {
+                    Text("برنامه غذایی امروز", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "محاسبه دقیق کالری بر اساس گرم غذا (مرغ، تخم‌مرغ، سیب‌زمینی...) یا ثبت دستی",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -623,77 +596,6 @@ private fun MealsAndMacrosTab(
                     modifier = Modifier.fillMaxWidth().height(50.dp)
                 ) {
                     Text("ثبت در برنامه غذایی")
-                }
-                Spacer(Modifier.height(16.dp))
-            }
-        }
-    }
-
-    // Sheet 3: AI Meal Plan Generator
-    if (showAiMealSheet) {
-        var preference by remember { mutableStateOf("") }
-        ModalBottomSheet(onDismissRequest = { showAiMealSheet = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("طراحی برنامه غذایی هوشمند با AI", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(
-                    "کالری هدف بر اساس مشخصات شما: ${analysis.targetCalories} kcal",
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                OutlinedTextField(
-                    value = preference,
-                    onValueChange = { preference = it },
-                    label = { Text("توضیح یا محدودیت (مثلاً: بدون لبنیات، غذای اقتصادی)") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Button(
-                    onClick = { onGenerateAiMeals(profile, analysis.targetCalories, todayDateKey, preference) },
-                    enabled = aiMealsState !is AiTaskState.Loading,
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) {
-                    if (aiMealsState is AiTaskState.Loading) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White)
-                        Spacer(Modifier.width(8.dp))
-                        Text("در حال طراحی رژیم...")
-                    } else {
-                        Text("تولید برنامه غذایی امروز")
-                    }
-                }
-
-                when (aiMealsState) {
-                    is AiTaskState.Error -> Text(aiMealsState.message, color = StatusDanger)
-                    is AiTaskState.Success -> {
-                        val list = aiMealsState.data
-                        list.forEach { m ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Text("${MealSlot.safeValueOf(m.mealSlot).titleFa}: ${m.title}", fontWeight = FontWeight.Bold)
-                                    Text("${m.calories} kcal • P:${m.proteinGrams}g C:${m.carbsGrams}g F:${m.fatsGrams}g", color = StatusCyan)
-                                }
-                            }
-                        }
-                        Button(
-                            onClick = {
-                                onAddBulkMeals(list)
-                                onClearAiMeals()
-                                showAiMealSheet = false
-                            },
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) {
-                            Text("ثبت تمام وعده‌های پیشنهادی")
-                        }
-                    }
-                    else -> Unit
                 }
                 Spacer(Modifier.height(16.dp))
             }

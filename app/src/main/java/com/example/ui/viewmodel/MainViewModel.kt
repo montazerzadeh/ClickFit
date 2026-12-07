@@ -4,12 +4,10 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.core.AiAccountSettings
 import com.example.core.AppAccentTheme
 import com.example.core.ThemePreferences
 import com.example.data.catalog.ClassicSplitGenerator
 import com.example.data.model.ActivityLevel
-import com.example.data.model.AiProvider
 import com.example.data.model.AthleteTier
 import com.example.data.model.BodyCalculator
 import com.example.data.model.BodyMetricEntry
@@ -112,9 +110,6 @@ class MainViewModel(
         .map { (date, cups) -> if (date == todayDateKey()) cups else 0 }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0)
 
-    val aiAccountSettings: StateFlow<AiAccountSettings> = themePreferences.aiAccountSettings
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AiAccountSettings())
-
     private val _pendingManualProgram = MutableStateFlow<WorkoutProgram?>(null)
     val pendingManualProgram: StateFlow<WorkoutProgram?> = _pendingManualProgram.asStateFlow()
 
@@ -205,39 +200,6 @@ class MainViewModel(
         }
     }
 
-    fun setAiProvider(provider: AiProvider) {
-        viewModelScope.launch {
-            themePreferences.setAiProvider(provider)
-            _events.emit("موتور مربی هوشمند به «${provider.shortTitleFa}» تغییر یافت")
-        }
-    }
-
-    fun saveGoogleAiAccount(email: String, displayName: String) {
-        viewModelScope.launch {
-            themePreferences.setGoogleAiAccount(email, displayName)
-            _events.emit("حساب جیمیل $email متصل شد")
-        }
-    }
-
-    fun disconnectGoogleAiAccount() {
-        viewModelScope.launch {
-            themePreferences.clearGoogleAiAccount()
-            _events.emit("اتصال حساب جیمیل قطع شد")
-        }
-    }
-
-    fun saveProviderApiKey(provider: AiProvider, key: String) {
-        viewModelScope.launch {
-            themePreferences.setProviderApiKey(provider, key)
-            val msg = if (key.isBlank()) {
-                "کلید ${provider.shortTitleFa} پاک شد"
-            } else {
-                "کلید ${provider.shortTitleFa} با موفقیت ذخیره و فعال شد"
-            }
-            _events.emit(msg)
-        }
-    }
-
     fun openManualClassicDraft(daysCount: Int = 4) {
         _pendingManualProgram.value = ClassicSplitGenerator.buildEmptyClassicProgram(daysCount)
     }
@@ -254,7 +216,6 @@ class MainViewModel(
         weightKg: Double,
         gender: Gender,
         goal: FitnessGoal,
-        preferredDaysPerWeek: Int,
         athleteTier: AthleteTier = AthleteTier.INTERMEDIATE
     ) {
         viewModelScope.launch {
@@ -287,9 +248,7 @@ class MainViewModel(
                 )
             )
 
-            val starter = ClassicSplitGenerator.buildClassicProgram(preferredDaysPerWeek, athleteTier)
-            repository.saveProgram(starter)
-            _events.emit("خوش آمدید ${profile.displayName}! برنامه ${preferredDaysPerWeek} روزه سطح ${athleteTier.titleFa} آماده شد.")
+            _events.emit("خوش آمدید ${profile.displayName}! حالا برنامه تمرینی دلخواه خود را بسازید.")
         }
     }
 
