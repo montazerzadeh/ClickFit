@@ -196,11 +196,12 @@ class BleHeartRateManager(private val context: Context) {
                     errorMessage = null
                 )
             }
-            activeGatt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                device.connectGatt(appContext, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
-            } else {
-                device.connectGatt(appContext, false, gattCallback)
-            }
+            activeGatt = device.connectGatt(
+                appContext,
+                false,
+                gattCallback,
+                BluetoothDevice.TRANSPORT_LE
+            )
         } catch (e: SecurityException) {
             _state.update {
                 it.copy(

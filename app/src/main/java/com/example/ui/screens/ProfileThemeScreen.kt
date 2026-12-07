@@ -31,7 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BluetoothConnected
-import androidx.compose.material.icons.filled.BluetoothSearching
+import androidx.compose.material.icons.automirrored.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Favorite
@@ -466,7 +466,7 @@ fun ProfileThemeScreen(
                             Icon(
                                 imageVector = when (bleState.status) {
                                     BleConnectionStatus.CONNECTED -> Icons.Filled.BluetoothConnected
-                                    BleConnectionStatus.SCANNING -> Icons.Filled.BluetoothSearching
+                                    BleConnectionStatus.SCANNING -> Icons.AutoMirrored.Filled.BluetoothSearching
                                     else -> Icons.Filled.Watch
                                 },
                                 contentDescription = "ساعت هوشمند",

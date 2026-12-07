@@ -6,6 +6,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Base64
 import android.util.Log
+import androidx.core.graphics.scale
 import com.example.core.AiAccountSettings
 import com.example.data.catalog.ExerciseCatalogRepository
 import com.example.data.catalog.ExerciseTemplate
@@ -538,11 +539,10 @@ class AiFitnessCoachService {
                             1f
                         )
                         val scaled = if (scale < 1f) {
-                            Bitmap.createScaledBitmap(
-                                frame,
-                                (frame.width * scale).toInt().coerceAtLeast(1),
-                                (frame.height * scale).toInt().coerceAtLeast(1),
-                                true
+                            frame.scale(
+                                width = (frame.width * scale).toInt().coerceAtLeast(1),
+                                height = (frame.height * scale).toInt().coerceAtLeast(1),
+                                filter = true
                             )
                         } else frame
                         bitmaps.add(scaled)
