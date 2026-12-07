@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -41,6 +43,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -57,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -64,6 +68,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.MuscleGroup
 import com.example.data.model.TrainingSystem
@@ -90,6 +95,8 @@ fun WorkoutPlayerScreen(
     onSelectExercise: (Int) -> Unit,
     onAdjustWeight: (Int, Double) -> Unit,
     onAdjustReps: (Int, Int) -> Unit,
+    onAdjustPartnerWeight: (Int, Double) -> Unit,
+    onAdjustPartnerReps: (Int, Int) -> Unit,
     onAdjustRest: (Int) -> Unit,
     onSkipRest: () -> Unit,
     onOpenFinishSheet: () -> Unit,
@@ -113,11 +120,15 @@ fun WorkoutPlayerScreen(
     val currentEx = playerState.currentExercise
     val idx = playerState.currentExerciseIndex
     val activeWeight = playerState.editableWeights[idx] ?: currentEx?.weightKg ?: 20.0
-    val activeReps = playerState.editableReps[idx] ?: 10
+    val activeReps = playerState.editableReps[idx] ?: 15
+    val activePartnerWeight = playerState.editablePartnerWeights[idx] ?: currentEx?.supersetPartnerWeightKg ?: 15.0
+    val activePartnerReps = playerState.editablePartnerReps[idx] ?: 15
     val completedSetsForCurrent = playerState.completedSetsByExercise[idx] ?: 0
     val totalSetsForCurrent = currentEx?.sets?.toInt() ?: 4
+    val system = currentEx?.let { TrainingSystem.safeValueOf(it.trainingSystem) } ?: TrainingSystem.STANDARD
+    val hasSupersetPartner = system == TrainingSystem.SUPERSET && !currentEx?.supersetPartnerName.isNullOrBlank()
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(
@@ -131,42 +142,173 @@ fun WorkoutPlayerScreen(
             )
             .systemBarsPadding()
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        // 1. Pinned Top Player Telemetry Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // Top Player Telemetry Bar
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onCancelWorkout) {
-                            Icon(Icons.Filled.Close, contentDescription = "خروج از پلیر")
-                        }
-                        Column {
-                            Text(playerState.day.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(
-                                "${formatClock(playerState.elapsedWorkoutSeconds)} • ${playerState.totalVolumeKg.toLong()} kg حجم",
-                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = NumericDisplayFamily),
-                                color = StatusCyan
-                            )
-                        }
-                    }
-
-                    Button(
-                        onClick = onOpenFinishSheet,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = StatusSuccess)
-                    ) {
-                        Text("پایان تمرین", fontWeight = FontWeight.Bold)
-                    }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                IconButton(onClick = onCancelWorkout) {
+                    Icon(Icons.Filled.Close, contentDescription = "خروج از پلیر")
+                }
+                Column {
+                    Text(
+                        text = playerState.day.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${formatClock(playerState.elapsedWorkoutSeconds)} • ${playerState.totalVolumeKg.toLong()} kg حجم",
+                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = NumericDisplayFamily),
+                        color = StatusCyan
+                    )
                 }
             }
 
+            Button(
+                onClick = onOpenFinishSheet,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = StatusSuccess)
+            ) {
+                Text("پایان تمرین", fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // 2. Always-Visible Sticky Set Specs & Rest Timer HUD (stays visible while scrolling!)
+        if (currentEx != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(
+                    width = if (playerState.isResting) 1.5.dp else 1.dp,
+                    color = if (playerState.isResting) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                ),
+                shape = RoundedCornerShape(18.dp),
+                tonalElevation = 4.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+                    .padding(bottom = 8.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = currentEx.nameFa + if (hasSupersetPartner) " + ${currentEx.supersetPartnerName}" else "",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "ست ${(completedSetsForCurrent + 1).coerceAtMost(totalSetsForCurrent)} از $totalSetsForCurrent • ${activeWeight}kg × $activeReps • استراحت ${currentEx.restSeconds}ث",
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = NumericDisplayFamily),
+                                color = StatusCyan
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { if (idx > 0) onSelectExercise(idx - 1) },
+                                enabled = idx > 0,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("hud_prev_exercise_button")
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "حرکت قبلی")
+                            }
+                            Text(
+                                text = "${idx + 1}/${playerState.day.items.size}",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = NumericDisplayFamily),
+                                fontWeight = FontWeight.Bold
+                            )
+                            IconButton(
+                                onClick = { if (idx + 1 < playerState.day.items.size) onSelectExercise(idx + 1) },
+                                enabled = idx + 1 < playerState.day.items.size,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("hud_next_exercise_button")
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "حرکت بعدی")
+                            }
+                        }
+                    }
+
+                    if (playerState.isResting) {
+                        val restProgress = (playerState.restRemainingSeconds.toFloat() /
+                            playerState.restTotalSeconds.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "استراحت: ${playerState.restRemainingSeconds} ثانیه",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = NumericDisplayFamily),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(
+                                        onClick = { onAdjustRest(-15) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(34.dp)
+                                    ) {
+                                        Text("-15ث", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onAdjustRest(15) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(34.dp)
+                                    ) {
+                                        Text("+15ث", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    Button(
+                                        onClick = onSkipRest,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(34.dp)
+                                    ) {
+                                        Icon(Icons.Filled.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Text("رد", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
+                            LinearProgressIndicator(
+                                progress = { restProgress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Scrollable Session Content
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
             // Live Smartwatch BLE Heart Rate & Calories Bar
             item {
                 Surface(
@@ -214,13 +356,12 @@ fun WorkoutPlayerScreen(
                 }
             }
 
-            // Smart Circular Rest Timer Card (Shown prominently while resting)
             if (playerState.isResting) {
                 item {
                     SmartRestTimerCard(
                         remaining = playerState.restRemainingSeconds,
                         total = playerState.restTotalSeconds,
-                        systemTitle = currentEx?.let { TrainingSystem.safeValueOf(it.trainingSystem).titleFa } ?: "",
+                        systemTitle = system.titleFa,
                         onAdjust = onAdjustRest,
                         onSkip = onSkipRest
                     )
@@ -229,7 +370,6 @@ fun WorkoutPlayerScreen(
 
             // Current Active Exercise Card
             if (currentEx != null) {
-                val system = TrainingSystem.safeValueOf(currentEx.trainingSystem)
                 item {
                     RadinCard(highlightBorder = true) {
                         Column(
@@ -260,7 +400,7 @@ fun WorkoutPlayerScreen(
                                 primaryUrl = currentEx.demoImageUrl,
                                 secondaryUrl = currentEx.demoSecondaryUrl,
                                 exerciseName = currentEx.nameFa,
-                                height = 195.dp
+                                height = 190.dp
                             )
 
                             Column {
@@ -270,7 +410,7 @@ fun WorkoutPlayerScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "${MuscleGroup.safeValueOf(currentEx.muscleGroup).titleFa} • استراحت ایده آل: ${currentEx.restSeconds} ثانیه",
+                                    text = "${MuscleGroup.safeValueOf(currentEx.muscleGroup).titleFa} • استراحت ایده‌آل: ${currentEx.restSeconds} ثانیه",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = StatusCyan
                                 )
@@ -284,7 +424,66 @@ fun WorkoutPlayerScreen(
                                 }
                             }
 
-                            // Pro Training System Coaching Callout
+                            // Superset Movement 2 Panel
+                            if (hasSupersetPartner) {
+                                Surface(
+                                    color = StatusCyan.copy(alpha = 0.1f),
+                                    shape = RoundedCornerShape(16.dp),
+                                    border = BorderStroke(1.dp, StatusCyan.copy(alpha = 0.5f))
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Text(
+                                            text = "حرکت دوم سوپرست (بلافاصله پس از حرکت اول):",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = StatusCyan,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        if (currentEx.supersetPartnerImageUrl.isNotBlank()) {
+                                            AnimatedExerciseDemo(
+                                                primaryUrl = currentEx.supersetPartnerImageUrl,
+                                                secondaryUrl = currentEx.supersetPartnerSecondaryUrl,
+                                                exerciseName = currentEx.supersetPartnerName,
+                                                height = 145.dp
+                                            )
+                                        }
+                                        Text(
+                                            text = currentEx.supersetPartnerName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        if (currentEx.supersetPartnerInstructions.isNotBlank()) {
+                                            Text(
+                                                text = currentEx.supersetPartnerInstructions,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            StepperBox(
+                                                modifier = Modifier.weight(1f),
+                                                label = "وزنه حرکت ۲ (kg)",
+                                                value = "$activePartnerWeight",
+                                                onMinus = { onAdjustPartnerWeight(idx, -2.5) },
+                                                onPlus = { onAdjustPartnerWeight(idx, 2.5) }
+                                            )
+                                            StepperBox(
+                                                modifier = Modifier.weight(1f),
+                                                label = "تکرار حرکت ۲",
+                                                value = "$activePartnerReps",
+                                                onMinus = { onAdjustPartnerReps(idx, -1) },
+                                                onPlus = { onAdjustPartnerReps(idx, 1) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             if (system != TrainingSystem.STANDARD) {
                                 Surface(
                                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
@@ -335,7 +534,7 @@ fun WorkoutPlayerScreen(
                                 }
                             }
 
-                            // Weight & Reps Quick Adjusters
+                            // Weight & Reps Quick Adjusters for Primary Exercise
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -372,64 +571,97 @@ fun WorkoutPlayerScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                             }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { if (idx > 0) onSelectExercise(idx - 1) },
+                                    enabled = idx > 0,
+                                    modifier = Modifier.weight(1f).height(46.dp)
+                                ) {
+                                    Text("حرکت قبلی")
+                                }
+                                OutlinedButton(
+                                    onClick = { if (idx + 1 < playerState.day.items.size) onSelectExercise(idx + 1) },
+                                    enabled = idx + 1 < playerState.day.items.size,
+                                    modifier = Modifier.weight(1f).height(46.dp)
+                                ) {
+                                    Text("حرکت بعدی")
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            // Upcoming Exercises Queue ("حرکات بعدی")
+            // Full Session Exercises List (every exercise clickable, previous or next!)
             item {
                 Text(
-                    text = "حرکات بعدی در برنامه امروز",
+                    text = "تمام حرکات جلسه امروز (لمس برای جابجایی آزاد)",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
             }
 
-            if (playerState.upcomingExercises.isEmpty()) {
-                item {
-                    RadinCard {
-                        Text(
-                            text = "این آخرین حرکت جلسه امروز است! با قدرت تمامش کن.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = StatusSuccess,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
+            itemsIndexed(playerState.day.items) { exIdx, itemEx ->
+                val isCurrent = exIdx == idx
+                val doneCount = playerState.completedSetsByExercise[exIdx] ?: 0
+                val isDone = doneCount >= itemEx.sets.toInt()
+                val exTitle = if (TrainingSystem.safeValueOf(itemEx.trainingSystem) == TrainingSystem.SUPERSET &&
+                    itemEx.supersetPartnerName.isNotBlank()
+                ) {
+                    "${itemEx.nameFa} + ${itemEx.supersetPartnerName}"
+                } else {
+                    itemEx.nameFa
                 }
-            } else {
-                itemsIndexed(playerState.upcomingExercises) { offset, nextEx ->
-                    val realIdx = idx + 1 + offset
-                    val doneCount = playerState.completedSetsByExercise[realIdx] ?: 0
-                    RadinCard(onClick = { onSelectExercise(realIdx) }) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+
+                RadinCard(
+                    highlightBorder = isCurrent,
+                    onClick = { onSelectExercise(exIdx) },
+                    modifier = Modifier.testTag("player_exercise_item_$exIdx")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = when {
+                                isCurrent -> MaterialTheme.colorScheme.primary
+                                isDone -> StatusSuccess.copy(alpha = 0.2f)
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier.size(38.dp)
                         ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = CircleShape,
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        "${realIdx + 1}",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = NumericDisplayFamily),
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(nextEx.nameFa, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Box(contentAlignment = Alignment.Center) {
                                 Text(
-                                    "${nextEx.sets} ست × ${nextEx.reps} • استراحت ${nextEx.restSeconds}ث • انجام‌شده: $doneCount",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = if (isDone && !isCurrent) "✓" else "${exIdx + 1}",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = NumericDisplayFamily),
+                                    color = when {
+                                        isCurrent -> MaterialTheme.colorScheme.onPrimary
+                                        isDone -> StatusSuccess
+                                        else -> MaterialTheme.colorScheme.primary
+                                    },
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
-                            TrainingSystemBadge(TrainingSystem.safeValueOf(nextEx.trainingSystem))
                         }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = exTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "${itemEx.sets} ست × ${itemEx.reps} • استراحت ${itemEx.restSeconds}ث • انجام‌شده: $doneCount/${itemEx.sets}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TrainingSystemBadge(TrainingSystem.safeValueOf(itemEx.trainingSystem))
                     }
                 }
             }

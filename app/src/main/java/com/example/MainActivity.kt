@@ -18,26 +18,35 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AccessibilityNew
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Watch
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.MonitorHeart
+import androidx.compose.material.icons.outlined.RestaurantMenu
+import androidx.compose.material.icons.outlined.SpaceDashboard
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.RestaurantMenu
+import androidx.compose.material.icons.rounded.SpaceDashboard
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -69,6 +78,7 @@ import com.example.core.AppAccentTheme
 import com.example.core.ThemePreferences
 import com.example.core.configureAppCheck
 import com.example.data.model.ActivityLevel
+import com.example.data.model.AthleteTier
 import com.example.data.model.FitnessGoal
 import com.example.data.model.Gender
 import com.example.data.model.Somatotype
@@ -99,16 +109,17 @@ const val ROUTE_PROFILE_THEME = "profile_theme"
 private data class TopNavTab(
     val route: String,
     val label: String,
-    val icon: ImageVector,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
     val testTag: String
 )
 
 private val primaryTabs = listOf(
-    TopNavTab(ROUTE_HOME, "خانه", Icons.Filled.Home, "nav_home"),
-    TopNavTab(ROUTE_PROGRAMS, "برنامه‌ها", Icons.Filled.FitnessCenter, "nav_programs"),
-    TopNavTab("$ROUTE_NUTRITION?tab=0", "تغذیه", Icons.Filled.Restaurant, "nav_nutrition"),
-    TopNavTab(ROUTE_BODY_LAB, "بدن من", Icons.Filled.AccessibilityNew, "nav_body_lab"),
-    TopNavTab(ROUTE_AI_COACH, "مربی AI", Icons.Filled.AutoAwesome, "nav_ai_coach")
+    TopNavTab(ROUTE_HOME, "خانه", Icons.Rounded.SpaceDashboard, Icons.Outlined.SpaceDashboard, "nav_home"),
+    TopNavTab(ROUTE_PROGRAMS, "برنامه‌ها", Icons.Rounded.FitnessCenter, Icons.Outlined.FitnessCenter, "nav_programs"),
+    TopNavTab("$ROUTE_NUTRITION?tab=0", "تغذیه", Icons.Rounded.RestaurantMenu, Icons.Outlined.RestaurantMenu, "nav_nutrition"),
+    TopNavTab(ROUTE_BODY_LAB, "بدن من", Icons.Rounded.MonitorHeart, Icons.Outlined.MonitorHeart, "nav_body_lab"),
+    TopNavTab(ROUTE_AI_COACH, "مربی AI", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_ai_coach")
 )
 
 class MainActivity : ComponentActivity() {
@@ -192,6 +203,8 @@ private fun ClickFitAppRoot(
     val selectedTheme by mainViewModel.selectedTheme.collectAsStateWithLifecycle()
     val localAvatarUri by mainViewModel.localAvatarUri.collectAsStateWithLifecycle()
     val waterCupsToday by mainViewModel.waterCupsToday.collectAsStateWithLifecycle()
+    val aiAccountSettings by mainViewModel.aiAccountSettings.collectAsStateWithLifecycle()
+    val pendingManualProgram by mainViewModel.pendingManualProgram.collectAsStateWithLifecycle()
 
     val chatMessages by aiCoachViewModel.chatMessages.collectAsStateWithLifecycle()
     val isChatStreaming by aiCoachViewModel.isChatStreaming.collectAsStateWithLifecycle()
@@ -214,7 +227,7 @@ private fun ClickFitAppRoot(
     val currentProfile = (profileState as? UiState.Success)?.data
     if (currentProfile == null || !currentProfile.onboardingCompleted) {
         OnboardingScreen(
-            onCompleteOnboarding = { firstName, lastName, age, heightCm, weightKg, gender, goal, preferredDays ->
+            onCompleteOnboarding = { firstName, lastName, age, heightCm, weightKg, gender, goal, preferredDays, tier ->
                 mainViewModel.completeOnboarding(
                     firstName = firstName,
                     lastName = lastName,
@@ -223,7 +236,8 @@ private fun ClickFitAppRoot(
                     weightKg = weightKg,
                     gender = gender,
                     goal = goal,
-                    preferredDaysPerWeek = preferredDays
+                    preferredDaysPerWeek = preferredDays,
+                    athleteTier = tier
                 )
             }
         )
@@ -260,6 +274,8 @@ private fun ClickFitAppRoot(
             onSelectExercise = { mainViewModel.selectExerciseInPlayer(it) },
             onAdjustWeight = { idx, delta -> mainViewModel.updatePlayerWeight(idx, delta) },
             onAdjustReps = { idx, delta -> mainViewModel.updatePlayerReps(idx, delta) },
+            onAdjustPartnerWeight = { idx, delta -> mainViewModel.updatePlayerPartnerWeight(idx, delta) },
+            onAdjustPartnerReps = { idx, delta -> mainViewModel.updatePlayerPartnerReps(idx, delta) },
             onAdjustRest = { mainViewModel.adjustRestTimer(it) },
             onSkipRest = { mainViewModel.skipRestTimer() },
             onOpenFinishSheet = { mainViewModel.openFinishWorkoutSheet() },
@@ -300,8 +316,26 @@ private fun ClickFitAppRoot(
                         NavigationRailItem(
                             selected = selected,
                             onClick = { navigateTop(tab.route) },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
+                            icon = {
+                                Icon(
+                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = tab.label,
+                                    modifier = Modifier.size(if (selected) 26.dp else 23.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = tab.label,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
                             modifier = Modifier.testTag(tab.testTag)
                         )
                     }
@@ -385,16 +419,44 @@ private fun ClickFitAppRoot(
                 },
                 bottomBar = {
                     if (!useRail) {
-                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                            primaryTabs.forEach { tab ->
-                                val selected = if (tab.route.startsWith(ROUTE_NUTRITION)) isNutritionRoute else currentRoutePattern == tab.route
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { navigateTop(tab.route) },
-                                    icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                    label = { Text(tab.label, maxLines = 1) },
-                                    modifier = Modifier.testTag(tab.testTag)
-                                )
+                        Column {
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                            )
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 4.dp
+                            ) {
+                                primaryTabs.forEach { tab ->
+                                    val selected = if (tab.route.startsWith(ROUTE_NUTRITION)) isNutritionRoute else currentRoutePattern == tab.route
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { navigateTop(tab.route) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                contentDescription = tab.label,
+                                                modifier = Modifier.size(if (selected) 26.dp else 23.dp)
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tab.label,
+                                                maxLines = 1,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        ),
+                                        modifier = Modifier.testTag(tab.testTag)
+                                    )
+                                }
                             }
                         }
                     }
@@ -417,7 +479,11 @@ private fun ClickFitAppRoot(
                             bleState = bleState,
                             localAvatarUri = localAvatarUri,
                             onStartWorkout = { prog, day -> mainViewModel.startWorkoutPlayer(prog, day) },
-                            onCreateClassicProgram = { days -> mainViewModel.createSampleClassicProgram(days) },
+                            onCreateClassicProgram = { days, tier -> mainViewModel.createSampleClassicProgram(days, tier) },
+                            onCreateManualProgram = { days ->
+                                mainViewModel.openManualClassicDraft(days)
+                                navigateTop(ROUTE_PROGRAMS)
+                            },
                             onNavigatePrograms = { navigateTop(ROUTE_PROGRAMS) },
                             onNavigateNutrition = { navigateTop("$ROUTE_NUTRITION?tab=0") },
                             onNavigateSupplements = { navigateTop("$ROUTE_NUTRITION?tab=1") },
@@ -431,13 +497,16 @@ private fun ClickFitAppRoot(
                         ProgramBuilderScreen(
                             programsState = programsState,
                             customExercisesState = customExercisesState,
+                            athleteTier = AthleteTier.safeValueOf(currentProfile.athleteTier),
+                            pendingDraftProgram = pendingManualProgram,
                             aiLookupState = exerciseLookupState,
+                            onConsumeDraftProgram = { mainViewModel.consumePendingManualProgram() },
                             onSaveProgram = { mainViewModel.saveWorkoutProgram(it) },
                             onDeleteProgram = { mainViewModel.deleteWorkoutProgram(it) },
                             onStartWorkout = { prog, day -> mainViewModel.startWorkoutPlayer(prog, day) },
-                            onCreateClassicProgram = { days -> mainViewModel.createSampleClassicProgram(days) },
+                            onCreateClassicProgram = { days, tier -> mainViewModel.createSampleClassicProgram(days, tier) },
                             onSaveCustomExercise = { mainViewModel.saveCustomExercise(it) },
-                            onSearchAiExercise = { aiCoachViewModel.findExerciseAndDemo(it) }
+                            onSearchAiExercise = { aiCoachViewModel.findExerciseAndDemo(it, aiAccountSettings) }
                         )
                     }
                     composable(
@@ -460,7 +529,7 @@ private fun ClickFitAppRoot(
                             onDeleteMeal = { mainViewModel.deleteMealEntry(it) },
                             onIncrementWater = { mainViewModel.incrementWaterCups(it) },
                             onGenerateAiMeals = { prof, cal, dateKey, pref ->
-                                aiCoachViewModel.generateSmartMealPlan(prof, cal, dateKey, pref)
+                                aiCoachViewModel.generateSmartMealPlan(prof, cal, dateKey, pref, aiAccountSettings)
                             },
                             onClearAiMeals = { aiCoachViewModel.clearGeneratedMeals() },
                             onSaveSupplement = { mainViewModel.saveSupplement(it) },
@@ -492,21 +561,28 @@ private fun ClickFitAppRoot(
                         AiCoachScreen(
                             profileState = profileState,
                             sessionsState = sessionsState,
+                            aiSettings = aiAccountSettings,
                             chatMessages = chatMessages,
                             isChatStreaming = isChatStreaming,
                             generatedProgramState = generatedProgramState,
                             formAnalysisState = formAnalysisState,
                             exerciseLookupState = exerciseLookupState,
-                            onSendChat = { msg, prof, sess -> aiCoachViewModel.sendChatMessage(msg, prof, sess) },
+                            onSelectAiProvider = { mainViewModel.setAiProvider(it) },
+                            onConnectGoogleAccount = { email, name -> mainViewModel.saveGoogleAiAccount(email, name) },
+                            onDisconnectGoogleAccount = { mainViewModel.disconnectGoogleAiAccount() },
+                            onSaveProviderKey = { provider, key -> mainViewModel.saveProviderApiKey(provider, key) },
+                            onSendChat = { msg, prof, sess ->
+                                aiCoachViewModel.sendChatMessage(msg, prof, sess, aiAccountSettings)
+                            },
                             onGenerateProgram = { prof, days, lvl, note, sess ->
-                                aiCoachViewModel.generateSmartProgram(prof, days, lvl, note, sess)
+                                aiCoachViewModel.generateSmartProgram(prof, days, lvl, note, sess, aiAccountSettings)
                             },
                             onSaveGeneratedProgram = { mainViewModel.saveWorkoutProgram(it) },
                             onClearGeneratedProgram = { aiCoachViewModel.clearGeneratedProgram() },
                             onAnalyzeVideoForm = { ctx, uri, exName ->
-                                aiCoachViewModel.analyzeVideoForm(ctx, uri, exName)
+                                aiCoachViewModel.analyzeVideoForm(ctx, uri, exName, aiAccountSettings)
                             },
-                            onFindExerciseAndDemo = { aiCoachViewModel.findExerciseAndDemo(it) },
+                            onFindExerciseAndDemo = { aiCoachViewModel.findExerciseAndDemo(it, aiAccountSettings) },
                             onSaveCustomExercise = { mainViewModel.saveCustomExercise(it) }
                         )
                     }

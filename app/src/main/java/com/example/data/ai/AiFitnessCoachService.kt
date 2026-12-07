@@ -4,9 +4,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.util.Base64
 import android.util.Log
+import com.example.core.AiAccountSettings
 import com.example.data.catalog.ExerciseCatalogRepository
 import com.example.data.catalog.ExerciseTemplate
+import com.example.data.model.AiProvider
 import com.example.data.model.DifficultyLevel
 import com.example.data.model.FitnessGoal
 import com.example.data.model.MealPlanEntry
@@ -40,7 +43,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.TimeUnit
 
 private const val TAG = "AiFitnessCoach"
 private const val PRIMARY_MODEL = "gemini-4-hydrogen"
@@ -48,6 +58,7 @@ private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 
+private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 private val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
 private val TRANSIENT_PHRASES = listOf(
@@ -84,12 +95,21 @@ data class ExerciseLookupResult(
 
 class AiFitnessCoachService {
 
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private fun systemText(): String =
+        "تو یک مربی حرفه‌ای بدنسازی، فیزیولوژی ورزشی و تغذیه به زبان فارسی هستی. " +
+            "پاسخ‌هایت علمی، کاربردی، دقیق، انگیزه‌بخش و کاملاً به زبان فارسی روان باشد. " +
+            "در طراحی برنامه‌ها از سیستم‌های تمرینی استاندارد، سوپرست، دراپ‌ست، رست‌پاز (RP) و FST-7 با توجه به تیپ بدنی ورزشکار استفاده کن."
+
     private fun systemPrompt(): Content = content {
-        text(
-            "تو یک مربی حرفه‌ای بدنسازی، فیزیولوژی ورزشی و تغذیه به زبان فارسی هستی. " +
-                "پاسخ‌هایت علمی، کاربردی، دقیق، انگیزه‌بخش و کاملاً به زبان فارسی روان باشد. " +
-                "در طراحی برنامه‌ها از سیستم‌های تمرینی استاندارد، سوپرست، دراپ‌ست، رست‌پاز (RP) و FST-7 با توجه به تیپ بدنی ورزشکار استفاده کن."
-        )
+        text(systemText())
     }
 
     private fun createChatModel(modelName: String, level: ThinkingLevel): GenerativeModel =
@@ -138,7 +158,8 @@ class AiFitnessCoachService {
         history: List<Pair<String, String>>,
         userMessage: String,
         profile: UserProfile?,
-        recentSessions: List<WorkoutSessionLog>
+        recentSessions: List<WorkoutSessionLog>,
+        aiSettings: AiAccountSettings = AiAccountSettings()
     ): Flow<String> = flow {
         val contextSummary = buildString {
             if (profile != null) {
@@ -151,6 +172,49 @@ class AiFitnessCoachService {
                 val last = recentSessions.first()
                 append("آخرین تمرین: ${last.dayTitle} با حجم ${last.totalVolumeKg}kg و یادداشت: ${last.quickNote}.")
             }
+        }
+
+        // Route based on selected AI provider
+        val usePersonalGeminiKey = aiSettings.provider == AiProvider.GEMINI_PERSONAL &&
+            aiSettings.personalGeminiKey.isNotBlank()
+        if (aiSettings.provider == AiProvider.OPENAI_CHATGPT) {
+            val key = aiSettings.openaiKey.trim()
+            require(key.isNotBlank()) { "برای استفاده از ChatGPT ابتدا کلید API خود را در بخش «حساب‌های هوش مصنوعی» وارد کنید." }
+            streamOpenAiCompatibleChat(
+                endpoint = "https://api.openai.com/v1/chat/completions",
+                model = "gpt-4o-mini",
+                apiKey = key,
+                contextSummary = contextSummary,
+                history = history,
+                userMessage = userMessage
+            ).collect { emit(it) }
+            return@flow
+        }
+        if (aiSettings.provider == AiProvider.DEEPSEEK) {
+            val key = aiSettings.deepseekKey.trim()
+            require(key.isNotBlank()) { "برای استفاده از DeepSeek ابتدا کلید API خود را در بخش «حساب‌های هوش مصنوعی» وارد کنید." }
+            streamOpenAiCompatibleChat(
+                endpoint = "https://api.deepseek.com/chat/completions",
+                model = "deepseek-chat",
+                apiKey = key,
+                contextSummary = contextSummary,
+                history = history,
+                userMessage = userMessage
+            ).collect { emit(it) }
+            return@flow
+        }
+        if (usePersonalGeminiKey) {
+            val reply = callPersonalGeminiText(
+                apiKey = aiSettings.personalGeminiKey.trim(),
+                prompt = buildString {
+                    if (contextSummary.isNotBlank()) append("$contextSummary\n")
+                    history.takeLast(6).forEach { (role, txt) -> append("$role: $txt\n") }
+                    append("user: $userMessage")
+                },
+                expectJson = false
+            )
+            emit(reply)
+            return@flow
         }
 
         val chatHistory = mutableListOf<Content>()
@@ -246,17 +310,15 @@ class AiFitnessCoachService {
         daysCount: Int,
         experience: DifficultyLevel,
         notesPrompt: String,
-        recentSessions: List<WorkoutSessionLog>
+        recentSessions: List<WorkoutSessionLog>,
+        aiSettings: AiAccountSettings = AiAccountSettings()
     ): WorkoutProgram {
-        val primary = jsonModel(workoutSchema, PRIMARY_MODEL, ThinkingLevel.LOW, 8192)
-        val fallback = jsonModel(workoutSchema, FALLBACK_MODEL, ThinkingLevel.MINIMAL, 8192)
-
         val safeDays = daysCount.coerceIn(3, 6)
         val promptText = buildString {
             append("یک برنامه بدنسازی کلاسیک، دقیق و شسته‌رفته $safeDays روزه به زبان فارسی بساز. ")
             append("اصلاً از مدل پوش/پول/پا (Push/Pull/Legs) استفاده نکن؛ حتماً از تقسیم‌بندی کلاسیک و اصولی بدنسازی استفاده کن ")
             append("(مثلاً برای ۴ روز: روز اول سینه و جلوبازو، روز دوم زیربغل و پشت بازو، روز سوم سرشانه و ساعد، روز چهارم پا و شکم؛ و متناسب با $safeDays روز تنظیم شود). ")
-            append("سطح ورزشکار: ${experience.titleFa}. ")
+            append("سطح ورزشکار: ${experience.titleFa}. تعداد تکرار پیش‌فرض 15 باشد. ")
             if (profile != null) {
                 append("تیپ بدنی: ${Somatotype.safeValueOf(profile.somatotype).titleFa}، ")
                 append("هدف: ${FitnessGoal.safeValueOf(profile.goal).titleFa}، ")
@@ -268,18 +330,18 @@ class AiFitnessCoachService {
             if (notesPrompt.isNotBlank()) {
                 append("درخواست ویژه کاربر: $notesPrompt. ")
             }
-            append("برای هر روز ۴ تا ۶ حرکت با سیستم‌های مناسب مثل STANDARD، SUPERSET، DROP_SET، REST_PAUSE، FST7 انتخاب کن و nameEn دقیق انگلیسی بنویس تا با دیتابیس حرکات مچ شود.")
+            append("برای هر روز ۴ تا ۶ حرکت با سیستم‌های مناسب مثل STANDARD، SUPERSET، DROP_SET، REST_PAUSE، FST7 انتخاب کن و nameEn دقیق انگلیسی بنویس تا با دیتابیس حرکات مچ شود. ")
+            append("خروجی دقیقاً یک JSON با کلیدهای title, goalFocus و آرایه days (دارای dayNumber, title, focusSummary و آرایه exercises شامل nameFa, nameEn, muscleGroup, difficulty, trainingSystem, sets, reps, weightKg, restSeconds, instructionsFa) باشد.")
         }
 
-        val jsonStr = runWithFallback(primary, fallback) { model ->
-            val sb = StringBuilder()
-            model.generateContentStream(promptText).collect { chunk ->
-                sb.append(chunk.text.orEmpty())
-            }
-            sb.toString()
-        }
+        val jsonStr = runStructuredJsonRequest(
+            aiSettings = aiSettings,
+            schema = workoutSchema,
+            promptText = promptText,
+            maxTokens = 8192
+        )
 
-        val json = JSONObject(jsonStr)
+        val json = extractJsonObject(jsonStr)
         val title = json.optString("title", "برنامه هوشمند مربی AI")
         val goalFocus = json.optString("goalFocus", "تنظیم‌شده بر اساس تیپ بدنی")
         val daysJson = json.getJSONArray("days")
@@ -306,7 +368,7 @@ class AiFitnessCoachService {
                     difficulty = DifficultyLevel.safeValueOf(eObj.optString("difficulty")).name,
                     trainingSystem = sys.name,
                     sets = eObj.optLong("sets", 4L).coerceIn(1L, 12L),
-                    reps = eObj.optString("reps", "10-12"),
+                    reps = eObj.optString("reps", "15"),
                     weightKg = eObj.optDouble("weightKg", 20.0).coerceIn(0.0, 500.0),
                     restSeconds = eObj.optLong("restSeconds", sys.defaultRestSec.toLong()).coerceIn(10L, 300L),
                     demoImageUrl = matched?.imageUrls?.firstOrNull().orEmpty(),
@@ -354,11 +416,9 @@ class AiFitnessCoachService {
         profile: UserProfile?,
         targetCalories: Int,
         dateKey: String,
-        preferenceNote: String
+        preferenceNote: String,
+        aiSettings: AiAccountSettings = AiAccountSettings()
     ): List<MealPlanEntry> {
-        val primary = jsonModel(mealPlanSchema, PRIMARY_MODEL, ThinkingLevel.LOW, 4096)
-        val fallback = jsonModel(mealPlanSchema, FALLBACK_MODEL, ThinkingLevel.MINIMAL, 4096)
-
         val prompt = buildString {
             append("یک برنامه غذایی کامل بدنسازی برای یک روز با حدود $targetCalories کالری و غذاهای در دسترس ایرانی بساز. ")
             if (profile != null) {
@@ -369,18 +429,18 @@ class AiFitnessCoachService {
             if (preferenceNote.isNotBlank()) {
                 append("توضیح کاربر: $preferenceNote. ")
             }
-            append("شامل وعده‌های صبحانه، میان‌وعده، ناهار، قبل تمرین، بعد تمرین و شام باشد.")
+            append("شامل وعده‌های صبحانه، میان‌وعده، ناهار، قبل تمرین، بعد تمرین و شام باشد. ")
+            append("خروجی دقیقاً JSON با آرایه meals (شامل mealSlot, title, calories, proteinGrams, carbsGrams, fatsGrams, notes) باشد.")
         }
 
-        val jsonStr = runWithFallback(primary, fallback) { model ->
-            val sb = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                sb.append(chunk.text.orEmpty())
-            }
-            sb.toString()
-        }
+        val jsonStr = runStructuredJsonRequest(
+            aiSettings = aiSettings,
+            schema = mealPlanSchema,
+            promptText = prompt,
+            maxTokens = 4096
+        )
 
-        val arr = JSONObject(jsonStr).getJSONArray("meals")
+        val arr = extractJsonObject(jsonStr).getJSONArray("meals")
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             MealPlanEntry(
@@ -396,7 +456,7 @@ class AiFitnessCoachService {
         }
     }
 
-    // AI Video Form Correction via Multimodal Frame Sampling (keeps payload < 20MB safely)
+    // AI Video Form Correction via Multimodal Frame Sampling
     private val formSchema = Schema.obj(
         properties = mapOf(
             "scoreOutOf100" to Schema.integer(),
@@ -411,32 +471,42 @@ class AiFitnessCoachService {
     suspend fun analyzeExerciseVideoForm(
         context: Context,
         videoUri: Uri,
-        exerciseName: String
+        exerciseName: String,
+        aiSettings: AiAccountSettings = AiAccountSettings()
     ): FormAnalysisResult {
         val frames = extractVideoKeyFrames(context, videoUri)
         require(frames.isNotEmpty()) { "خواندن فریم‌های ویدیو امکان‌پذیر نبود. لطفاً ویدیوی دیگری انتخاب کنید." }
 
-        val primary = jsonModel(formSchema, PRIMARY_MODEL, ThinkingLevel.LOW, 4096)
-        val fallback = jsonModel(formSchema, FALLBACK_MODEL, ThinkingLevel.MINIMAL, 4096)
+        val instructionText = "این فریم‌های متوالی از اجرای حرکت «$exerciseName» توسط ورزشکار است. " +
+            "تکنیک، زاویه ستون فقرات، وضعیت زانوها/آرنج‌ها، دامنه حرکتی و تعادل را تحلیل بیومکانیکی کن " +
+            "و به زبان فارسی نمره از ۱۰۰، نقاط قوت، خطاهای فرم، ریسک‌های آسیب و تمرین‌های اصلاحی دقیق بده. " +
+            "خروجی دقیقاً JSON با کلیدهای scoreOutOf100, verdictFa, strengthsFa, mistakesFa, injuryRisksFa, correctionDrillsFa باشد."
 
-        val prompt = content {
-            text(
-                "این فریم‌های متوالی از اجرای حرکت «$exerciseName» توسط ورزشکار است. " +
-                    "تکنیک، زاویه ستون فقرات، وضعیت زانوها/آرنج‌ها، دامنه حرکتی و تعادل را تحلیل بیومکانیکی کن " +
-                    "و به زبان فارسی نمره از ۱۰۰، نقاط قوت، خطاهای فرم، ریسک‌های آسیب و تمرین‌های اصلاحی دقیق بده."
-            )
-            frames.forEach { bmp -> image(bmp) }
-        }
-
-        val jsonStr = runWithFallback(primary, fallback) { model ->
-            val sb = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                sb.append(chunk.text.orEmpty())
+        val jsonStr = when {
+            aiSettings.provider == AiProvider.OPENAI_CHATGPT && aiSettings.openaiKey.isNotBlank() -> {
+                callOpenAiVisionJson(aiSettings.openaiKey.trim(), instructionText, frames)
             }
-            sb.toString()
+            aiSettings.provider == AiProvider.GEMINI_PERSONAL && aiSettings.personalGeminiKey.isNotBlank() -> {
+                callPersonalGeminiVisionJson(aiSettings.personalGeminiKey.trim(), instructionText, frames)
+            }
+            else -> {
+                val primary = jsonModel(formSchema, PRIMARY_MODEL, ThinkingLevel.LOW, 4096)
+                val fallback = jsonModel(formSchema, FALLBACK_MODEL, ThinkingLevel.MINIMAL, 4096)
+                val prompt = content {
+                    text(instructionText)
+                    frames.forEach { bmp -> image(bmp) }
+                }
+                runWithFallback(primary, fallback) { model ->
+                    val sb = StringBuilder()
+                    model.generateContentStream(prompt).collect { chunk ->
+                        sb.append(chunk.text.orEmpty())
+                    }
+                    sb.toString()
+                }
+            }
         }
 
-        val json = JSONObject(jsonStr)
+        val json = extractJsonObject(jsonStr)
         return FormAnalysisResult(
             scoreOutOf100 = json.optInt("scoreOutOf100", 78).coerceIn(0, 100),
             exerciseName = exerciseName,
@@ -503,23 +573,23 @@ class AiFitnessCoachService {
         )
     )
 
-    suspend fun findExerciseWithDemo(query: String): ExerciseLookupResult {
-        val primary = jsonModel(lookupSchema, PRIMARY_MODEL, ThinkingLevel.LOW, 2048)
-        val fallback = jsonModel(lookupSchema, FALLBACK_MODEL, ThinkingLevel.MINIMAL, 2048)
-
+    suspend fun findExerciseWithDemo(
+        query: String,
+        aiSettings: AiAccountSettings = AiAccountSettings()
+    ): ExerciseLookupResult {
         val prompt = "ورزشکار درباره حرکت بدنسازی «$query» جستجو کرده است. " +
             "نام دقیق فارسی، نام استاندارد انگلیسی در دیتابیس‌های جهانی بدنسازی (مثل Free Exercise DB)، " +
-            "۳ کلمه کلیدی انگلیسی برای جستجوی تصویر/گیف حرکت، عضله هدف، سطح دشواری، وسیله مورد نیاز و آموزش کوتاه اجرای صحیح به فارسی را برگردان."
+            "۳ کلمه کلیدی انگلیسی برای جستجوی تصویر/گیف حرکت، عضله هدف، سطح دشواری، وسیله مورد نیاز و آموزش کوتاه اجرای صحیح به فارسی را برگردان. " +
+            "خروجی دقیقاً JSON با کلیدهای nameFa, nameEn, searchKeywords, muscleGroup, difficulty, equipmentFa, instructionsFa باشد."
 
-        val jsonStr = runWithFallback(primary, fallback) { model ->
-            val sb = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                sb.append(chunk.text.orEmpty())
-            }
-            sb.toString()
-        }
+        val jsonStr = runStructuredJsonRequest(
+            aiSettings = aiSettings,
+            schema = lookupSchema,
+            promptText = prompt,
+            maxTokens = 2048
+        )
 
-        val json = JSONObject(jsonStr)
+        val json = extractJsonObject(jsonStr)
         val nameFa = json.optString("nameFa", query)
         val nameEn = json.optString("nameEn", query)
         val keywords = jsonArrayToList(json, "searchKeywords").ifEmpty { listOf(nameEn) }
@@ -528,7 +598,6 @@ class AiFitnessCoachService {
         val equipment = json.optString("equipmentFa", "باشگاهی")
         val instructions = json.optString("instructionsFa", "")
 
-        // Search remote open-source Free Exercise DB & Wger + local catalog
         val localMatches = ExerciseCatalogRepository.builtInExercises.filter {
             nameEn.lowercase() in it.nameEn.lowercase() ||
                 keywords.any { kw -> kw.lowercase() in it.nameEn.lowercase() } ||
@@ -551,6 +620,280 @@ class AiFitnessCoachService {
             instructionsFa = instructions,
             matchedTemplates = combined
         )
+    }
+
+    private suspend fun runStructuredJsonRequest(
+        aiSettings: AiAccountSettings,
+        schema: Schema,
+        promptText: String,
+        maxTokens: Int
+    ): String {
+        return when {
+            aiSettings.provider == AiProvider.OPENAI_CHATGPT -> {
+                val key = aiSettings.openaiKey.trim()
+                require(key.isNotBlank()) { "برای استفاده از ChatGPT ابتدا کلید API را در بخش حساب‌های هوش مصنوعی وارد کنید." }
+                callOpenAiCompatibleJson(
+                    endpoint = "https://api.openai.com/v1/chat/completions",
+                    model = "gpt-4o-mini",
+                    apiKey = key,
+                    prompt = promptText
+                )
+            }
+            aiSettings.provider == AiProvider.DEEPSEEK -> {
+                val key = aiSettings.deepseekKey.trim()
+                require(key.isNotBlank()) { "برای استفاده از DeepSeek ابتدا کلید API را در بخش حساب‌های هوش مصنوعی وارد کنید." }
+                callOpenAiCompatibleJson(
+                    endpoint = "https://api.deepseek.com/chat/completions",
+                    model = "deepseek-chat",
+                    apiKey = key,
+                    prompt = promptText
+                )
+            }
+            aiSettings.provider == AiProvider.GEMINI_PERSONAL && aiSettings.personalGeminiKey.isNotBlank() -> {
+                callPersonalGeminiText(
+                    apiKey = aiSettings.personalGeminiKey.trim(),
+                    prompt = promptText,
+                    expectJson = true
+                )
+            }
+            else -> {
+                val primary = jsonModel(schema, PRIMARY_MODEL, ThinkingLevel.LOW, maxTokens)
+                val fallback = jsonModel(schema, FALLBACK_MODEL, ThinkingLevel.MINIMAL, maxTokens)
+                runWithFallback(primary, fallback) { model ->
+                    val sb = StringBuilder()
+                    model.generateContentStream(promptText).collect { chunk ->
+                        sb.append(chunk.text.orEmpty())
+                    }
+                    sb.toString()
+                }
+            }
+        }
+    }
+
+    private fun streamOpenAiCompatibleChat(
+        endpoint: String,
+        model: String,
+        apiKey: String,
+        contextSummary: String,
+        history: List<Pair<String, String>>,
+        userMessage: String
+    ): Flow<String> = flow {
+        val messages = JSONArray().apply {
+            put(JSONObject().put("role", "system").put("content", systemText()))
+            if (contextSummary.isNotBlank()) {
+                put(JSONObject().put("role", "user").put("content", "اطلاعات پروفایل من: $contextSummary"))
+            }
+            history.takeLast(8).forEach { (role, text) ->
+                val openAiRole = if (role == "model") "assistant" else "user"
+                put(JSONObject().put("role", openAiRole).put("content", text))
+            }
+            put(JSONObject().put("role", "user").put("content", userMessage))
+        }
+
+        val bodyJson = JSONObject()
+            .put("model", model)
+            .put("messages", messages)
+            .put("stream", true)
+
+        val accumulated = StringBuilder()
+        withContext(Dispatchers.IO) {
+            val req = Request.Builder()
+                .url(endpoint)
+                .header("Authorization", "Bearer $apiKey")
+                .header("Content-Type", "application/json")
+                .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val err = resp.body?.string().orEmpty().take(180)
+                    throw IllegalStateException("خطای ارتباط (${resp.code}): $err")
+                }
+                val source = resp.body?.source() ?: throw IllegalStateException("پاسخ خالی از سرور")
+                while (!source.exhausted()) {
+                    val line = source.readUtf8Line() ?: break
+                    if (line.startsWith("data:")) {
+                        val data = line.removePrefix("data:").trim()
+                        if (data == "[DONE]") break
+                        runCatching {
+                            val obj = JSONObject(data)
+                            val delta = obj.getJSONArray("choices")
+                                .getJSONObject(0)
+                                .getJSONObject("delta")
+                                .optString("content", "")
+                            if (delta.isNotEmpty()) {
+                                accumulated.append(delta)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        emit(accumulated.toString())
+    }
+
+    private suspend fun callOpenAiCompatibleJson(
+        endpoint: String,
+        model: String,
+        apiKey: String,
+        prompt: String
+    ): String = withContext(Dispatchers.IO) {
+        val bodyJson = JSONObject()
+            .put("model", model)
+            .put("response_format", JSONObject().put("type", "json_object"))
+            .put(
+                "messages",
+                JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", "${systemText()} فقط JSON معتبر برگردان."))
+                    .put(JSONObject().put("role", "user").put("content", prompt))
+            )
+
+        val req = Request.Builder()
+            .url(endpoint)
+            .header("Authorization", "Bearer $apiKey")
+            .header("Content-Type", "application/json")
+            .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+        httpClient.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw IllegalStateException("خطای API (${resp.code}): ${raw.take(200)}")
+            }
+            val root = JSONObject(raw)
+            root.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+        }
+    }
+
+    private suspend fun callOpenAiVisionJson(
+        apiKey: String,
+        prompt: String,
+        frames: List<Bitmap>
+    ): String = withContext(Dispatchers.IO) {
+        val contentArr = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))
+        frames.take(4).forEach { bmp ->
+            val b64 = bitmapToBase64(bmp)
+            contentArr.put(
+                JSONObject()
+                    .put("type", "image_url")
+                    .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$b64"))
+            )
+        }
+
+        val bodyJson = JSONObject()
+            .put("model", "gpt-4o-mini")
+            .put("response_format", JSONObject().put("type", "json_object"))
+            .put(
+                "messages",
+                JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", "${systemText()} فقط JSON معتبر برگردان."))
+                    .put(JSONObject().put("role", "user").put("content", contentArr))
+            )
+
+        val req = Request.Builder()
+            .url("https://api.openai.com/v1/chat/completions")
+            .header("Authorization", "Bearer $apiKey")
+            .header("Content-Type", "application/json")
+            .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+        httpClient.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw IllegalStateException("خطای OpenAI (${resp.code}): ${raw.take(200)}")
+            JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+        }
+    }
+
+    private suspend fun callPersonalGeminiText(
+        apiKey: String,
+        prompt: String,
+        expectJson: Boolean
+    ): String = withContext(Dispatchers.IO) {
+        val genCfg = JSONObject()
+        if (expectJson) genCfg.put("responseMimeType", "application/json")
+        val bodyJson = JSONObject()
+            .put(
+                "systemInstruction",
+                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemText())))
+            )
+            .put(
+                "contents",
+                JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt))))
+            )
+            .put("generationConfig", genCfg)
+
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
+        val req = Request.Builder()
+            .url(url)
+            .header("Content-Type", "application/json")
+            .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+        httpClient.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw IllegalStateException("خطای جمنای شخصی (${resp.code}): ${raw.take(200)}")
+            val root = JSONObject(raw)
+            root.getJSONArray("candidates")
+                .getJSONObject(0)
+                .getJSONObject("content")
+                .getJSONArray("parts")
+                .getJSONObject(0)
+                .getString("text")
+        }
+    }
+
+    private suspend fun callPersonalGeminiVisionJson(
+        apiKey: String,
+        prompt: String,
+        frames: List<Bitmap>
+    ): String = withContext(Dispatchers.IO) {
+        val parts = JSONArray().put(JSONObject().put("text", prompt))
+        frames.take(6).forEach { bmp ->
+            parts.put(
+                JSONObject().put(
+                    "inlineData",
+                    JSONObject()
+                        .put("mimeType", "image/jpeg")
+                        .put("data", bitmapToBase64(bmp))
+                )
+            )
+        }
+        val bodyJson = JSONObject()
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemText()))))
+            .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+            .put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
+
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey"
+        val req = Request.Builder()
+            .url(url)
+            .header("Content-Type", "application/json")
+            .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+        httpClient.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw IllegalStateException("خطای جمنای شخصی (${resp.code}): ${raw.take(200)}")
+            JSONObject(raw)
+                .getJSONArray("candidates")
+                .getJSONObject(0)
+                .getJSONObject("content")
+                .getJSONArray("parts")
+                .getJSONObject(0)
+                .getString("text")
+        }
+    }
+
+    private fun bitmapToBase64(bmp: Bitmap): String {
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 75, out)
+        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
+
+    private fun extractJsonObject(raw: String): JSONObject {
+        val trimmed = raw.trim()
+        val start = trimmed.indexOf('{')
+        val end = trimmed.lastIndexOf('}')
+        val clean = if (start >= 0 && end > start) trimmed.substring(start, end + 1) else trimmed
+        return JSONObject(clean)
     }
 
     private fun jsonArrayToList(json: JSONObject, key: String): List<String> {

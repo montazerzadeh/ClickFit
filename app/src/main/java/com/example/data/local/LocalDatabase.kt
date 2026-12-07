@@ -12,6 +12,9 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.data.model.AthleteTier
 import com.example.data.model.BodyMetricEntry
 import com.example.data.model.CustomExercise
 import com.example.data.model.MealPlanEntry
@@ -38,6 +41,7 @@ data class UserProfileEntity(
     val activityLevel: String,
     val somatotype: String,
     val goal: String,
+    val athleteTier: String = AthleteTier.INTERMEDIATE.name,
     val selectedThemeId: String,
     val onboardingCompleted: Boolean,
     val createdAtMs: Long,
@@ -55,6 +59,7 @@ data class UserProfileEntity(
         activityLevel = activityLevel,
         somatotype = somatotype,
         goal = goal,
+        athleteTier = athleteTier,
         selectedThemeId = selectedThemeId,
         onboardingCompleted = onboardingCompleted,
         createdAtMs = createdAtMs,
@@ -74,6 +79,7 @@ fun UserProfile.toEntity() = UserProfileEntity(
     activityLevel = activityLevel,
     somatotype = somatotype,
     goal = goal,
+    athleteTier = athleteTier,
     selectedThemeId = selectedThemeId,
     onboardingCompleted = onboardingCompleted,
     createdAtMs = createdAtMs,
@@ -414,7 +420,7 @@ interface FitnessDao {
         CustomExerciseEntity::class,
         SupplementEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(LocalTypeConverters::class)
@@ -425,13 +431,22 @@ abstract class ClickFitDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: ClickFitDatabase? = null
 
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE user_profile ADD COLUMN athleteTier TEXT NOT NULL DEFAULT 'INTERMEDIATE'"
+                )
+            }
+        }
+
         fun getInstance(context: Context): ClickFitDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     ClickFitDatabase::class.java,
                     "clickfit_local.db"
-                ).fallbackToDestructiveMigration(true)
+                ).addMigrations(MIGRATION_1_2)
+                    .fallbackToDestructiveMigration(true)
                     .build()
                     .also { INSTANCE = it }
             }

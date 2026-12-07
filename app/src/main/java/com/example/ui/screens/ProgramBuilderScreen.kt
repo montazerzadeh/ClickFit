@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,12 +23,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -57,8 +59,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.catalog.ClassicSplitGenerator
 import com.example.data.catalog.ExerciseCatalogRepository
 import com.example.data.catalog.ExerciseTemplate
+import com.example.data.model.AthleteTier
 import com.example.data.model.CustomExercise
 import com.example.data.model.DifficultyLevel
 import com.example.data.model.MuscleGroup
@@ -68,10 +72,12 @@ import com.example.data.model.WorkoutDay
 import com.example.data.model.WorkoutProgram
 import com.example.ui.components.AnimatedExerciseDemo
 import com.example.ui.components.DifficultyBadge
+import com.example.ui.components.ProgramCreationChoiceSheet
 import com.example.ui.components.RadinCard
 import com.example.ui.components.TrainingSystemBadge
 import com.example.ui.theme.StatusCyan
 import com.example.ui.theme.StatusDanger
+import com.example.ui.theme.StatusSuccess
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.UiState
 
@@ -80,11 +86,14 @@ import com.example.ui.viewmodel.UiState
 fun ProgramBuilderScreen(
     programsState: UiState<List<WorkoutProgram>>,
     customExercisesState: UiState<List<CustomExercise>>,
+    athleteTier: AthleteTier,
+    pendingDraftProgram: WorkoutProgram?,
     aiLookupState: AiTaskState<com.example.data.ai.ExerciseLookupResult>,
+    onConsumeDraftProgram: () -> Unit,
     onSaveProgram: (WorkoutProgram) -> Unit,
     onDeleteProgram: (String) -> Unit,
     onStartWorkout: (WorkoutProgram, WorkoutDay) -> Unit,
-    onCreateClassicProgram: (Int) -> Unit,
+    onCreateClassicProgram: (Int, AthleteTier) -> Unit,
     onSaveCustomExercise: (CustomExercise) -> Unit,
     onSearchAiExercise: (String) -> Unit
 ) {
@@ -93,8 +102,16 @@ fun ProgramBuilderScreen(
 
     var editingProgram by remember { mutableStateOf<WorkoutProgram?>(null) }
     var showExercisePickerForDay by remember { mutableStateOf<Int?>(null) }
-    var editingSystemTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) } // dayIdx to exIdx
+    var editingSystemTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var showCustomExerciseDialog by remember { mutableStateOf(false) }
+    var pendingChoiceDays by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(pendingDraftProgram) {
+        if (pendingDraftProgram != null) {
+            editingProgram = pendingDraftProgram
+            onConsumeDraftProgram()
+        }
+    }
 
     if (editingProgram != null) {
         ProgramEditorView(
@@ -105,8 +122,7 @@ fun ProgramBuilderScreen(
                 editingProgram = null
             },
             onOpenExercisePicker = { dayIdx -> showExercisePickerForDay = dayIdx },
-            onEditExerciseConfig = { dayIdx, exIdx -> editingSystemTarget = dayIdx to exIdx },
-            externalAddTrigger = null
+            onEditExerciseConfig = { dayIdx, exIdx -> editingSystemTarget = dayIdx to exIdx }
         )
     } else {
         LazyColumn(
@@ -129,26 +145,36 @@ fun ProgramBuilderScreen(
                         )
                     }
                     Button(
-                        onClick = {
-                            editingProgram = WorkoutProgram(
-                                title = "برنامه ۴ روزه کلاسیک من",
-                                goalFocus = "هایپرتروفی و حجم عضلانی",
-                                daysPerWeek = 4L,
-                                days = listOf(
-                                    WorkoutDay(1L, "روز اول: سینه و جلوبازو", "عضلات سینه + جلوبازو"),
-                                    WorkoutDay(2L, "روز دوم: زیربغل و پشت بازو", "پشت، لت + پشت بازو"),
-                                    WorkoutDay(3L, "روز سوم: سرشانه و ساعد", "سرشانه کامل + ساعد"),
-                                    WorkoutDay(4L, "روز چهارم: پا و شکم", "پا کامل + شکم و کور")
-                                ),
-                                activeFlag = true
-                            )
-                        },
+                        onClick = { pendingChoiceDays = 4 },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.testTag("create_program_button")
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
                         Text("ساخت برنامه")
+                    }
+                }
+            }
+
+            item {
+                RadinCard {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("ساخت سریع بر اساس تعداد روز تمرین در هفته:", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf(3, 4, 5, 6).forEach { days ->
+                                OutlinedButton(
+                                    onClick = { pendingChoiceDays = days },
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(46.dp)
+                                        .testTag("programs_days_choice_$days")
+                                ) {
+                                    Text(if (days == 4) "۴ روز ★" else "$days روز")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -176,23 +202,10 @@ fun ProgramBuilderScreen(
                             Text("هنوز برنامه‌ای نساخته‌اید", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "تقسیم‌بندی کلاسیک ۳ تا ۶ روزه (پیشنهادی ۴ روز: سینه و جلوبازو، زیربغل و پشت بازو، سرشانه، پا و شکم) را انتخاب کنید:",
+                                "روی یکی از گزینه‌های ۳ تا ۶ روزه بالا بزنید تا بین ساخت دستی یا برنامه پیش‌فرض در ۴ سطح انتخاب کنید.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(Modifier.height(14.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                listOf(3, 4, 5, 6).forEach { days ->
-                                    Button(
-                                        onClick = { onCreateClassicProgram(days) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                                        modifier = Modifier.weight(1f).height(48.dp)
-                                    ) {
-                                        Text(if (days == 4) "۴ روز ★" else "$days روز")
-                                    }
-                                }
-                            }
                         }
                     }
                 }
@@ -237,7 +250,9 @@ fun ProgramBuilderScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(day.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                             Text(
-                                                "${day.items.size} حرکت • ${day.items.take(3).joinToString("، ") { it.nameFa }}",
+                                                "${day.items.size} حرکت • ${day.items.take(3).joinToString("، ") {
+                                                    if (it.supersetPartnerName.isNotBlank()) "${it.nameFa}+${it.supersetPartnerName}" else it.nameFa
+                                                }}",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
@@ -264,7 +279,24 @@ fun ProgramBuilderScreen(
         }
     }
 
-    // Exercise Picker Bottom Sheet (Muscle Category + Difficulty Level + AI/Remote Lookup)
+    if (pendingChoiceDays != null) {
+        val chosenDays = pendingChoiceDays!!
+        ProgramCreationChoiceSheet(
+            daysCount = chosenDays,
+            defaultTier = athleteTier,
+            onDismiss = { pendingChoiceDays = null },
+            onChooseManual = {
+                pendingChoiceDays = null
+                editingProgram = ClassicSplitGenerator.buildEmptyClassicProgram(chosenDays)
+            },
+            onChoosePresetTier = { tier ->
+                pendingChoiceDays = null
+                onCreateClassicProgram(chosenDays, tier)
+            }
+        )
+    }
+
+    // Exercise Picker Bottom Sheet (Supports 2-step Superset Selection)
     if (showExercisePickerForDay != null && editingProgram != null) {
         val targetDayIdx = showExercisePickerForDay!!
         ExercisePickerModalSheet(
@@ -273,12 +305,16 @@ fun ProgramBuilderScreen(
             onDismiss = { showExercisePickerForDay = null },
             onSearchAi = onSearchAiExercise,
             onOpenCreateCustom = { showCustomExerciseDialog = true },
-            onSelectExercise = { template, system ->
+            onSelectExercise = { primary, system, partner ->
                 val curProg = editingProgram ?: return@ExercisePickerModalSheet
+                val programEx = primary.toProgramExercise(
+                    trainingSystem = system,
+                    tier = athleteTier,
+                    reps = "15",
+                    supersetPartner = partner
+                )
                 val updatedDays = curProg.days.mapIndexed { idx, d ->
-                    if (idx == targetDayIdx) {
-                        d.copy(items = d.items + template.toProgramExercise(trainingSystem = system))
-                    } else d
+                    if (idx == targetDayIdx) d.copy(items = d.items + programEx) else d
                 }
                 editingProgram = curProg.copy(days = updatedDays)
                 showExercisePickerForDay = null
@@ -286,13 +322,15 @@ fun ProgramBuilderScreen(
         )
     }
 
-    // Exercise Pro System / Sets / Rest Config Sheet
+    // Exercise Pro System / Superset 2nd Exercise / Sets / Rest Config Sheet
     if (editingSystemTarget != null && editingProgram != null) {
         val (dayIdx, exIdx) = editingSystemTarget!!
         val targetEx = editingProgram?.days?.getOrNull(dayIdx)?.items?.getOrNull(exIdx)
         if (targetEx != null) {
             ExerciseConfigSheet(
                 exercise = targetEx,
+                customExercises = customExercises,
+                athleteTier = athleteTier,
                 onDismiss = { editingSystemTarget = null },
                 onSave = { updatedEx ->
                     val curProg = editingProgram ?: return@ExerciseConfigSheet
@@ -325,13 +363,14 @@ private fun ProgramEditorView(
     onCancel: () -> Unit,
     onSave: (WorkoutProgram) -> Unit,
     onOpenExercisePicker: (Int) -> Unit,
-    onEditExerciseConfig: (Int, Int) -> Unit,
-    externalAddTrigger: Unit?
+    onEditExerciseConfig: (Int, Int) -> Unit
 ) {
-    var title by remember(initialProgram) { mutableStateOf(initialProgram.title) }
-    var goalFocus by remember(initialProgram) { mutableStateOf(initialProgram.goalFocus) }
-    var daysCount by remember(initialProgram) { mutableIntStateOf(initialProgram.daysPerWeek.toInt().coerceIn(3, 6)) }
-    val days = remember(initialProgram) {
+    var title by remember(initialProgram.id, initialProgram.daysPerWeek) { mutableStateOf(initialProgram.title) }
+    var goalFocus by remember(initialProgram.id, initialProgram.daysPerWeek) { mutableStateOf(initialProgram.goalFocus) }
+    var daysCount by remember(initialProgram.id, initialProgram.daysPerWeek) {
+        mutableIntStateOf(initialProgram.daysPerWeek.toInt().coerceIn(3, 6))
+    }
+    val days = remember(initialProgram.id, initialProgram.daysPerWeek) {
         mutableStateListOf<WorkoutDay>().apply {
             addAll(initialProgram.days)
             while (size < daysCount) {
@@ -343,8 +382,17 @@ private fun ProgramEditorView(
 
     fun syncDaysToCount(newCount: Int) {
         daysCount = newCount.coerceIn(3, 6)
+        val presetHeaders = ClassicSplitGenerator.buildEmptyClassicProgram(daysCount).days
         while (days.size < daysCount) {
-            days.add(WorkoutDay(dayNumber = (days.size + 1).toLong(), title = "روز ${days.size + 1}"))
+            val idx = days.size
+            val header = presetHeaders.getOrNull(idx)
+            days.add(
+                WorkoutDay(
+                    dayNumber = (idx + 1).toLong(),
+                    title = header?.title ?: "روز ${idx + 1}",
+                    focusSummary = header?.focusSummary.orEmpty()
+                )
+            )
         }
         while (days.size > daysCount && days.size > 3) {
             days.removeAt(days.lastIndex)
@@ -352,7 +400,6 @@ private fun ProgramEditorView(
         if (selectedDayTab >= days.size) selectedDayTab = days.lastIndex
     }
 
-    // Keep synced when parent updates editingProgram
     if (initialProgram.days.size == days.size) {
         initialProgram.days.forEachIndexed { idx, d ->
             if (days[idx].items != d.items) {
@@ -452,6 +499,7 @@ private fun ProgramEditorView(
             }
 
             itemsIndexed(activeDay.items) { exIdx, ex ->
+                val isSuperset = TrainingSystem.safeValueOf(ex.trainingSystem) == TrainingSystem.SUPERSET
                 RadinCard {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
@@ -466,6 +514,24 @@ private fun ProgramEditorView(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (isSuperset) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Surface(
+                                        color = StatusCyan.copy(alpha = 0.12f),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text(
+                                            text = if (ex.supersetPartnerName.isNotBlank()) {
+                                                "حرکت دوم سوپرست: ${ex.supersetPartnerName} (${ex.supersetPartnerWeightKg} kg × ${ex.supersetPartnerReps})"
+                                            } else {
+                                                "حرکت دوم سوپرست انتخاب نشده — برای انتخاب روی تنظیمات بزنید"
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = StatusCyan,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
                             }
                             IconButton(
                                 onClick = {
@@ -487,7 +553,7 @@ private fun ProgramEditorView(
                                 DifficultyBadge(DifficultyLevel.safeValueOf(ex.difficulty))
                             }
                             TextButton(onClick = { onEditExerciseConfig(selectedDayTab, exIdx) }) {
-                                Text("تنظیم سیستم و ست‌ها")
+                                Text(if (isSuperset && ex.supersetPartnerName.isBlank()) "انتخاب حرکت دوم و تنظیمات" else "تنظیم سیستم و ست‌ها")
                             }
                         }
                     }
@@ -517,12 +583,13 @@ private fun ExercisePickerModalSheet(
     onDismiss: () -> Unit,
     onSearchAi: (String) -> Unit,
     onOpenCreateCustom: () -> Unit,
-    onSelectExercise: (ExerciseTemplate, TrainingSystem) -> Unit
+    onSelectExercise: (ExerciseTemplate, TrainingSystem, ExerciseTemplate?) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedMuscle by remember { mutableStateOf<MuscleGroup?>(null) }
     var selectedDifficulty by remember { mutableStateOf<DifficultyLevel?>(null) }
     var selectedSystem by remember { mutableStateOf(TrainingSystem.STANDARD) }
+    var pendingSupersetPrimary by remember { mutableStateOf<ExerciseTemplate?>(null) }
     var searchQuery by remember { mutableStateOf("") }
 
     val customTemplates = remember(customExercises) {
@@ -534,7 +601,7 @@ private fun ExercisePickerModalSheet(
                 muscleGroup = MuscleGroup.safeValueOf(ce.muscleGroup),
                 difficulty = DifficultyLevel.safeValueOf(ce.difficulty),
                 equipmentFa = ce.equipment.ifBlank { "سفارشی" },
-                defaultReps = "10-12",
+                defaultReps = "15",
                 defaultRestSec = 75,
                 instructionsFa = ce.instructions,
                 imageUrls = listOfNotNull(
@@ -565,10 +632,58 @@ private fun ExercisePickerModalSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("انتخاب حرکت و سیستم تمرینی", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (selectedSystem == TrainingSystem.SUPERSET && pendingSupersetPrimary != null) {
+                        "انتخاب حرکت دوم سوپرست"
+                    } else {
+                        "انتخاب حرکت و سیستم تمرینی"
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
                 TextButton(onClick = onOpenCreateCustom) {
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Text("حرکت سفارشی")
+                }
+            }
+
+            if (selectedSystem == TrainingSystem.SUPERSET) {
+                Surface(
+                    color = StatusCyan.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, StatusCyan.copy(alpha = 0.55f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (pendingSupersetPrimary == null) {
+                                    "مرحله ۱ از ۲: ابتدا حرکت اول سوپرست را انتخاب کنید"
+                                } else {
+                                    "حرکت اول: ${pendingSupersetPrimary!!.nameFa} ✓"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = StatusCyan,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (pendingSupersetPrimary != null) {
+                                Text(
+                                    text = "مرحله ۲ از ۲: حالا حرکت دوم سوپرست را لمس کنید تا جفت شوند",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                        if (pendingSupersetPrimary != null) {
+                            TextButton(onClick = { pendingSupersetPrimary = null }) {
+                                Text("تغییر حرکت ۱")
+                            }
+                        }
+                    }
                 }
             }
 
@@ -590,12 +705,17 @@ private fun ExercisePickerModalSheet(
                 }
             }
 
-            Text("سیستم پیش‌فرض هنگام افزودن:", style = MaterialTheme.typography.labelLarge)
+            Text("سیستم تمرینی هنگام افزودن:", style = MaterialTheme.typography.labelLarge)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(TrainingSystem.entries) { sys ->
                     FilterChip(
                         selected = selectedSystem == sys,
-                        onClick = { selectedSystem = sys },
+                        onClick = {
+                            selectedSystem = sys
+                            if (sys != TrainingSystem.SUPERSET) {
+                                pendingSupersetPrimary = null
+                            }
+                        },
                         label = { Text(sys.badgeFa) }
                     )
                 }
@@ -654,11 +774,25 @@ private fun ExercisePickerModalSheet(
             val displayList = (aiMatched + filtered).distinctBy { it.id }
 
             LazyColumn(
-                modifier = Modifier.height(320.dp),
+                modifier = Modifier.height(300.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(displayList, key = { it.id }) { tmpl ->
-                    RadinCard(onClick = { onSelectExercise(tmpl, selectedSystem) }) {
+                    val isSelectedFirst = pendingSupersetPrimary?.id == tmpl.id
+                    RadinCard(
+                        highlightBorder = isSelectedFirst,
+                        onClick = {
+                            if (selectedSystem == TrainingSystem.SUPERSET) {
+                                if (pendingSupersetPrimary == null) {
+                                    pendingSupersetPrimary = tmpl
+                                } else {
+                                    onSelectExercise(pendingSupersetPrimary!!, TrainingSystem.SUPERSET, tmpl)
+                                }
+                            } else {
+                                onSelectExercise(tmpl, selectedSystem, null)
+                            }
+                        }
+                    ) {
                         Row(
                             modifier = Modifier.padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -682,7 +816,11 @@ private fun ExercisePickerModalSheet(
                                 Spacer(Modifier.height(4.dp))
                                 DifficultyBadge(tmpl.difficulty)
                             }
-                            Icon(Icons.Filled.Add, contentDescription = "افزودن حرکت", tint = MaterialTheme.colorScheme.primary)
+                            Icon(
+                                imageVector = if (isSelectedFirst) Icons.Filled.CheckCircle else Icons.Filled.Add,
+                                contentDescription = "انتخاب حرکت",
+                                tint = if (isSelectedFirst) StatusSuccess else MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                 }
@@ -695,14 +833,26 @@ private fun ExercisePickerModalSheet(
 @Composable
 private fun ExerciseConfigSheet(
     exercise: ProgramExercise,
+    customExercises: List<CustomExercise>,
+    athleteTier: AthleteTier,
     onDismiss: () -> Unit,
     onSave: (ProgramExercise) -> Unit
 ) {
     var selectedSystem by remember { mutableStateOf(TrainingSystem.safeValueOf(exercise.trainingSystem)) }
     var setsText by remember { mutableStateOf(exercise.sets.toString()) }
-    var repsText by remember { mutableStateOf(exercise.reps) }
+    var repsText by remember { mutableStateOf(exercise.reps.ifBlank { "15" }) }
     var weightText by remember { mutableStateOf(exercise.weightKg.toString()) }
     var restText by remember { mutableStateOf(exercise.restSeconds.toString()) }
+
+    var partnerId by remember { mutableStateOf(exercise.supersetPartnerId) }
+    var partnerName by remember { mutableStateOf(exercise.supersetPartnerName) }
+    var partnerMuscle by remember { mutableStateOf(exercise.supersetPartnerMuscle) }
+    var partnerImg1 by remember { mutableStateOf(exercise.supersetPartnerImageUrl) }
+    var partnerImg2 by remember { mutableStateOf(exercise.supersetPartnerSecondaryUrl) }
+    var partnerInst by remember { mutableStateOf(exercise.supersetPartnerInstructions) }
+    var partnerWeightText by remember { mutableStateOf(exercise.supersetPartnerWeightKg.toString()) }
+    var partnerRepsText by remember { mutableStateOf(exercise.supersetPartnerReps.ifBlank { "15" }) }
+    var showPartnerPicker by remember { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -738,6 +888,59 @@ private fun ExerciseConfigSheet(
                 }
             }
 
+            if (selectedSystem == TrainingSystem.SUPERSET) {
+                Surface(
+                    color = StatusCyan.copy(alpha = 0.1f),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, StatusCyan.copy(alpha = 0.5f))
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("حرکت دوم سوپرست", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = StatusCyan)
+                                Text(
+                                    text = if (partnerName.isNotBlank()) partnerName else "هنوز انتخاب نشده است",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { showPartnerPicker = true },
+                                modifier = Modifier.testTag("pick_superset_partner_button")
+                            ) {
+                                Icon(Icons.Filled.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (partnerName.isNotBlank()) "تغییر" else "انتخاب حرکت ۲")
+                            }
+                        }
+
+                        if (partnerName.isNotBlank()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedTextField(
+                                    value = partnerWeightText,
+                                    onValueChange = { partnerWeightText = it },
+                                    label = { Text("وزنه حرکت ۲ (kg)") },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = partnerRepsText,
+                                    onValueChange = { partnerRepsText = it },
+                                    label = { Text("تکرار حرکت ۲") },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = setsText,
@@ -762,28 +965,158 @@ private fun ExerciseConfigSheet(
                 OutlinedTextField(
                     value = restText,
                     onValueChange = { restText = it.filter { c -> c.isDigit() } },
-                    label = { Text("استراحت ایده آل (ثانیه)") },
+                    label = { Text("استراحت ایده‌آل (ثانیه)") },
                     modifier = Modifier.weight(1f)
                 )
             }
 
             Button(
                 onClick = {
+                    val isSuperset = selectedSystem == TrainingSystem.SUPERSET
                     onSave(
                         exercise.copy(
                             trainingSystem = selectedSystem.name,
+                            supersetPartnerId = if (isSuperset) partnerId else "",
+                            supersetPartnerName = if (isSuperset) partnerName else "",
+                            supersetPartnerMuscle = if (isSuperset) partnerMuscle else "",
+                            supersetPartnerImageUrl = if (isSuperset) partnerImg1 else "",
+                            supersetPartnerSecondaryUrl = if (isSuperset) partnerImg2 else "",
+                            supersetPartnerInstructions = if (isSuperset) partnerInst else "",
+                            supersetPartnerWeightKg = if (isSuperset) (partnerWeightText.toDoubleOrNull() ?: 15.0).coerceIn(0.0, 500.0) else 0.0,
+                            supersetPartnerReps = if (isSuperset) partnerRepsText.ifBlank { "15" } else "15",
                             sets = (setsText.toLongOrNull() ?: 4L).coerceIn(1L, 15L),
-                            reps = repsText.ifBlank { "10-12" },
+                            reps = repsText.ifBlank { "15" },
                             weightKg = (weightText.toDoubleOrNull() ?: 20.0).coerceIn(0.0, 500.0),
                             restSeconds = (restText.toLongOrNull() ?: selectedSystem.defaultRestSec.toLong()).coerceIn(10L, 600L)
                         )
                     )
                 },
+                enabled = selectedSystem != TrainingSystem.SUPERSET || partnerName.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().height(50.dp)
             ) {
-                Text("اعمال تنظیمات")
+                Text(
+                    if (selectedSystem == TrainingSystem.SUPERSET && partnerName.isBlank()) {
+                        "ابتدا حرکت دوم سوپرست را انتخاب کنید"
+                    } else {
+                        "اعمال تنظیمات"
+                    }
+                )
             }
             Spacer(Modifier.height(16.dp))
+        }
+    }
+
+    if (showPartnerPicker) {
+        SupersetPartnerPickerSheet(
+            customExercises = customExercises,
+            athleteTier = athleteTier,
+            onDismiss = { showPartnerPicker = false },
+            onSelectPartner = { tmpl ->
+                partnerId = tmpl.id
+                partnerName = tmpl.nameFa
+                partnerMuscle = tmpl.muscleGroup.name
+                partnerImg1 = tmpl.imageUrls.firstOrNull().orEmpty()
+                partnerImg2 = tmpl.imageUrls.getOrNull(1).orEmpty()
+                partnerInst = tmpl.instructionsFa
+                partnerWeightText = tmpl.smartDefaultWeightKg(athleteTier).toString()
+                partnerRepsText = "15"
+                showPartnerPicker = false
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SupersetPartnerPickerSheet(
+    customExercises: List<CustomExercise>,
+    athleteTier: AthleteTier,
+    onDismiss: () -> Unit,
+    onSelectPartner: (ExerciseTemplate) -> Unit
+) {
+    var search by remember { mutableStateOf("") }
+    var selectedMuscle by remember { mutableStateOf<MuscleGroup?>(null) }
+    val customTemplates = remember(customExercises) {
+        customExercises.map { ce ->
+            ExerciseTemplate(
+                id = ce.id,
+                nameFa = ce.nameFa,
+                nameEn = ce.nameEn,
+                muscleGroup = MuscleGroup.safeValueOf(ce.muscleGroup),
+                difficulty = DifficultyLevel.safeValueOf(ce.difficulty),
+                equipmentFa = ce.equipment.ifBlank { "سفارشی" },
+                defaultReps = "15",
+                defaultRestSec = 75,
+                instructionsFa = ce.instructions,
+                imageUrls = listOfNotNull(
+                    ce.demoImageUrl.takeIf { it.isNotBlank() },
+                    ce.demoSecondaryUrl.takeIf { it.isNotBlank() }
+                )
+            )
+        }
+    }
+    val all = customTemplates + ExerciseCatalogRepository.builtInExercises
+    val list = all.filter {
+        (selectedMuscle == null || it.muscleGroup == selectedMuscle) &&
+            (search.isBlank() || search.lowercase() in "${it.nameFa} ${it.nameEn}".lowercase())
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("انتخاب حرکت دوم سوپرست", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                placeholder = { Text("جستجوی حرکت دوم...") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    FilterChip(
+                        selected = selectedMuscle == null,
+                        onClick = { selectedMuscle = null },
+                        label = { Text("همه") }
+                    )
+                }
+                items(MuscleGroup.entries) { m ->
+                    FilterChip(
+                        selected = selectedMuscle == m,
+                        onClick = { selectedMuscle = if (selectedMuscle == m) null else m },
+                        label = { Text(m.titleFa) }
+                    )
+                }
+            }
+            LazyColumn(
+                modifier = Modifier.height(300.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(list, key = { it.id }) { tmpl ->
+                    RadinCard(onClick = { onSelectPartner(tmpl) }) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(tmpl.nameFa, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "${tmpl.muscleGroup.titleFa} • وزنه پیشنهادی: ${tmpl.smartDefaultWeightKg(athleteTier)} kg",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(Icons.Filled.Add, contentDescription = "انتخاب", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -4,10 +4,13 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.AiAccountSettings
 import com.example.core.AppAccentTheme
 import com.example.core.ThemePreferences
 import com.example.data.catalog.ClassicSplitGenerator
 import com.example.data.model.ActivityLevel
+import com.example.data.model.AiProvider
+import com.example.data.model.AthleteTier
 import com.example.data.model.BodyCalculator
 import com.example.data.model.BodyMetricEntry
 import com.example.data.model.CustomExercise
@@ -73,15 +76,12 @@ data class ActiveWorkoutPlayerState(
     val muscleSetsMap: MutableMap<String, Long> = mutableMapOf(),
     val showFinishSheet: Boolean = false,
     val editableWeights: Map<Int, Double> = emptyMap(),
-    val editableReps: Map<Int, Int> = emptyMap()
+    val editableReps: Map<Int, Int> = emptyMap(),
+    val editablePartnerWeights: Map<Int, Double> = emptyMap(),
+    val editablePartnerReps: Map<Int, Int> = emptyMap()
 ) {
     val currentExercise: ProgramExercise?
         get() = day.items.getOrNull(currentExerciseIndex)
-
-    val upcomingExercises: List<ProgramExercise>
-        get() = if (currentExerciseIndex + 1 < day.items.size) {
-            day.items.drop(currentExerciseIndex + 1)
-        } else emptyList()
 }
 
 class MainViewModel(
@@ -111,6 +111,12 @@ class MainViewModel(
     val waterCupsToday: StateFlow<Int> = themePreferences.waterCupsToday
         .map { (date, cups) -> if (date == todayDateKey()) cups else 0 }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0)
+
+    val aiAccountSettings: StateFlow<AiAccountSettings> = themePreferences.aiAccountSettings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AiAccountSettings())
+
+    private val _pendingManualProgram = MutableStateFlow<WorkoutProgram?>(null)
+    val pendingManualProgram: StateFlow<WorkoutProgram?> = _pendingManualProgram.asStateFlow()
 
     val profileState: StateFlow<UiState<UserProfile?>> =
         repository.observeProfile().toUiState("خطا در دریافت پروفایل")
@@ -199,6 +205,47 @@ class MainViewModel(
         }
     }
 
+    fun setAiProvider(provider: AiProvider) {
+        viewModelScope.launch {
+            themePreferences.setAiProvider(provider)
+            _events.emit("موتور مربی هوشمند به «${provider.shortTitleFa}» تغییر یافت")
+        }
+    }
+
+    fun saveGoogleAiAccount(email: String, displayName: String) {
+        viewModelScope.launch {
+            themePreferences.setGoogleAiAccount(email, displayName)
+            _events.emit("حساب جیمیل $email متصل شد")
+        }
+    }
+
+    fun disconnectGoogleAiAccount() {
+        viewModelScope.launch {
+            themePreferences.clearGoogleAiAccount()
+            _events.emit("اتصال حساب جیمیل قطع شد")
+        }
+    }
+
+    fun saveProviderApiKey(provider: AiProvider, key: String) {
+        viewModelScope.launch {
+            themePreferences.setProviderApiKey(provider, key)
+            val msg = if (key.isBlank()) {
+                "کلید ${provider.shortTitleFa} پاک شد"
+            } else {
+                "کلید ${provider.shortTitleFa} با موفقیت ذخیره و فعال شد"
+            }
+            _events.emit(msg)
+        }
+    }
+
+    fun openManualClassicDraft(daysCount: Int = 4) {
+        _pendingManualProgram.value = ClassicSplitGenerator.buildEmptyClassicProgram(daysCount)
+    }
+
+    fun consumePendingManualProgram() {
+        _pendingManualProgram.value = null
+    }
+
     fun completeOnboarding(
         firstName: String,
         lastName: String,
@@ -207,7 +254,8 @@ class MainViewModel(
         weightKg: Double,
         gender: Gender,
         goal: FitnessGoal,
-        preferredDaysPerWeek: Int
+        preferredDaysPerWeek: Int,
+        athleteTier: AthleteTier = AthleteTier.INTERMEDIATE
     ) {
         viewModelScope.launch {
             val activity = ActivityLevel.ACTIVE
@@ -221,6 +269,7 @@ class MainViewModel(
                 activityLevel = activity.name,
                 somatotype = Somatotype.UNKNOWN.name,
                 goal = goal.name,
+                athleteTier = athleteTier.name,
                 selectedThemeId = selectedTheme.value.id,
                 onboardingCompleted = true
             )
@@ -238,10 +287,9 @@ class MainViewModel(
                 )
             )
 
-            // Create clean classic bodybuilding split based on user's chosen days (3-6, default 4)
-            val starter = ClassicSplitGenerator.buildClassicProgram(preferredDaysPerWeek)
+            val starter = ClassicSplitGenerator.buildClassicProgram(preferredDaysPerWeek, athleteTier)
             repository.saveProgram(starter)
-            _events.emit("خوش آمدید ${profile.displayName}! برنامه ${preferredDaysPerWeek} روزه شما آماده شد.")
+            _events.emit("خوش آمدید ${profile.displayName}! برنامه ${preferredDaysPerWeek} روزه سطح ${athleteTier.titleFa} آماده شد.")
         }
     }
 
@@ -319,9 +367,22 @@ class MainViewModel(
         }
     }
 
-    fun createSampleClassicProgram(daysCount: Int = 4) {
-        val program = ClassicSplitGenerator.buildClassicProgram(daysCount)
-        saveWorkoutProgram(program)
+    fun createSampleClassicProgram(daysCount: Int = 4, tier: AthleteTier? = null) {
+        val currentProfileTier = (profileState.value as? UiState.Success)?.data?.athleteTier
+        val effectiveTier = tier ?: AthleteTier.safeValueOf(currentProfileTier)
+        val program = ClassicSplitGenerator.buildClassicProgram(daysCount, effectiveTier)
+        viewModelScope.launch {
+            val current = (profileState.value as? UiState.Success)?.data
+            if (current != null && current.athleteTier != effectiveTier.name) {
+                repository.saveOrUpdateProfile(current.copy(athleteTier = effectiveTier.name))
+            }
+            val res = repository.saveProgram(program)
+            if (res.isSuccess) {
+                _events.emit("برنامه ${daysCount} روزه سطح «${effectiveTier.titleFa}» ساخته شد")
+            } else {
+                _events.emit("خطا در ذخیره برنامه تمرینی")
+            }
+        }
     }
 
     fun addMealEntry(
@@ -436,7 +497,12 @@ class MainViewModel(
 
         val initialWeights = day.items.mapIndexed { idx, ex -> idx to ex.weightKg }.toMap()
         val initialReps = day.items.mapIndexed { idx, ex ->
-            val firstNum = ex.reps.filter { it.isDigit() }.take(2).toIntOrNull() ?: 10
+            val firstNum = ex.reps.filter { it.isDigit() }.take(2).toIntOrNull() ?: 15
+            idx to firstNum
+        }.toMap()
+        val initialPartnerWeights = day.items.mapIndexed { idx, ex -> idx to ex.supersetPartnerWeightKg }.toMap()
+        val initialPartnerReps = day.items.mapIndexed { idx, ex ->
+            val firstNum = ex.supersetPartnerReps.filter { it.isDigit() }.take(2).toIntOrNull() ?: 15
             idx to firstNum
         }.toMap()
 
@@ -448,7 +514,9 @@ class MainViewModel(
             currentExerciseIndex = 0,
             currentSetNumber = 1,
             editableWeights = initialWeights,
-            editableReps = initialReps
+            editableReps = initialReps,
+            editablePartnerWeights = initialPartnerWeights,
+            editablePartnerReps = initialPartnerReps
         )
 
         workoutTimerJob = viewModelScope.launch {
@@ -469,9 +537,25 @@ class MainViewModel(
 
     fun updatePlayerReps(exerciseIndex: Int, deltaReps: Int) {
         _playerState.update { state ->
-            val current = state.editableReps[exerciseIndex] ?: 10
+            val current = state.editableReps[exerciseIndex] ?: 15
             val next = (current + deltaReps).coerceIn(1, 100)
             state.copy(editableReps = state.editableReps + (exerciseIndex to next))
+        }
+    }
+
+    fun updatePlayerPartnerWeight(exerciseIndex: Int, deltaKg: Double) {
+        _playerState.update { state ->
+            val current = state.editablePartnerWeights[exerciseIndex] ?: 0.0
+            val next = (current + deltaKg).coerceIn(0.0, 500.0)
+            state.copy(editablePartnerWeights = state.editablePartnerWeights + (exerciseIndex to next))
+        }
+    }
+
+    fun updatePlayerPartnerReps(exerciseIndex: Int, deltaReps: Int) {
+        _playerState.update { state ->
+            val current = state.editablePartnerReps[exerciseIndex] ?: 15
+            val next = (current + deltaReps).coerceIn(1, 100)
+            state.copy(editablePartnerReps = state.editablePartnerReps + (exerciseIndex to next))
         }
     }
 
@@ -479,7 +563,7 @@ class MainViewModel(
         _playerState.update { state ->
             if (index !in state.day.items.indices) return@update state
             val doneSets = state.completedSetsByExercise[index] ?: 0
-            val targetSets = state.day.items[index].sets.toInt()
+            val targetSets = state.day.items[index].sets.toInt().coerceAtLeast(1)
             state.copy(
                 currentExerciseIndex = index,
                 currentSetNumber = (doneSets + 1).coerceAtMost(targetSets)
@@ -492,9 +576,14 @@ class MainViewModel(
         val currentEx = state.currentExercise ?: return
         val idx = state.currentExerciseIndex
         val weight = state.editableWeights[idx] ?: currentEx.weightKg
-        val reps = state.editableReps[idx] ?: 10
-        val setVolume = (weight.coerceAtLeast(1.0) * reps)
+        val reps = state.editableReps[idx] ?: 15
         val system = TrainingSystem.safeValueOf(currentEx.trainingSystem)
+        val hasPartner = system == TrainingSystem.SUPERSET && currentEx.supersetPartnerName.isNotBlank()
+        val partnerWeight = state.editablePartnerWeights[idx] ?: currentEx.supersetPartnerWeightKg
+        val partnerReps = state.editablePartnerReps[idx] ?: 15
+
+        val setVolume = (weight.coerceAtLeast(1.0) * reps) +
+            if (hasPartner) (partnerWeight.coerceAtLeast(1.0) * partnerReps) else 0.0
 
         val doneForThis = (state.completedSetsByExercise[idx] ?: 0) + 1
         val newCompletedMap = state.completedSetsByExercise + (idx to doneForThis)
@@ -502,6 +591,10 @@ class MainViewModel(
         val updatedMuscleSets = state.muscleSetsMap.toMutableMap()
         val mKey = MuscleGroup.safeValueOf(currentEx.muscleGroup).titleFa
         updatedMuscleSets[mKey] = (updatedMuscleSets[mKey] ?: 0L) + 1L
+        if (hasPartner && currentEx.supersetPartnerMuscle.isNotBlank()) {
+            val pKey = MuscleGroup.safeValueOf(currentEx.supersetPartnerMuscle).titleFa
+            updatedMuscleSets[pKey] = (updatedMuscleSets[pKey] ?: 0L) + 1L
+        }
 
         val isExerciseDone = doneForThis >= currentEx.sets.toInt()
         val nextIndex = if (isExerciseDone && idx + 1 < state.day.items.size) idx + 1 else idx
@@ -512,10 +605,7 @@ class MainViewModel(
         }
         val allFinished = isExerciseDone && idx + 1 >= state.day.items.size
 
-        val idealRest = when {
-            system == TrainingSystem.SUPERSET && !isExerciseDone && idx + 1 < state.day.items.size -> 10
-            else -> currentEx.restSeconds.toInt().coerceAtLeast(10)
-        }
+        val idealRest = currentEx.restSeconds.toInt().coerceAtLeast(10)
 
         _playerState.update {
             it.copy(

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -27,24 +28,32 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -52,12 +61,14 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,13 +80,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.R
+import com.example.auth.GoogleAiAuthHelper
+import com.example.core.AiAccountSettings
 import com.example.data.ai.ExerciseLookupResult
 import com.example.data.ai.FormAnalysisResult
 import com.example.data.catalog.ExerciseCatalogRepository
+import com.example.data.model.AiProvider
 import com.example.data.model.CustomExercise
 import com.example.data.model.DifficultyLevel
 import com.example.data.model.UserProfile
@@ -93,17 +109,23 @@ import com.example.ui.theme.StatusWarning
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.ChatMessageItem
 import com.example.ui.viewmodel.UiState
+import kotlinx.coroutines.launch
 import java.io.File
 
 @Composable
 fun AiCoachScreen(
     profileState: UiState<UserProfile?>,
     sessionsState: UiState<List<WorkoutSessionLog>>,
+    aiSettings: AiAccountSettings,
     chatMessages: List<ChatMessageItem>,
     isChatStreaming: Boolean,
     generatedProgramState: AiTaskState<WorkoutProgram>,
     formAnalysisState: AiTaskState<FormAnalysisResult>,
     exerciseLookupState: AiTaskState<ExerciseLookupResult>,
+    onSelectAiProvider: (AiProvider) -> Unit,
+    onConnectGoogleAccount: (String, String) -> Unit,
+    onDisconnectGoogleAccount: () -> Unit,
+    onSaveProviderKey: (AiProvider, String) -> Unit,
     onSendChat: (String, UserProfile?, List<WorkoutSessionLog>) -> Unit,
     onGenerateProgram: (UserProfile?, Int, DifficultyLevel, String, List<WorkoutSessionLog>) -> Unit,
     onSaveGeneratedProgram: (WorkoutProgram) -> Unit,
@@ -115,8 +137,64 @@ fun AiCoachScreen(
     val profile = (profileState as? UiState.Success)?.data
     val sessions = (sessionsState as? UiState.Success)?.data.orEmpty()
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showAccountsSheet by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // AI Provider & Gmail / ChatGPT / DeepSeek Quick Bar
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Icon(
+                        imageVector = Icons.Filled.AccountCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "موتور فعال: ${aiSettings.statusBadgeFa()}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (aiSettings.googleEmail.isNotBlank()) "جیمیل: ${aiSettings.googleEmail}" else "اتصال جیمیل، جمنای، ChatGPT یا DeepSeek",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = { showAccountsSheet = true },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .height(38.dp)
+                        .testTag("ai_accounts_button")
+                ) {
+                    Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("اتصال اکانت‌ها", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+
         TabRow(selectedTabIndex = selectedTab) {
             Tab(
                 selected = selectedTab == 0,
@@ -159,6 +237,226 @@ fun AiCoachScreen(
                 onFindExerciseAndDemo = onFindExerciseAndDemo,
                 onSaveCustomExercise = onSaveCustomExercise
             )
+        }
+    }
+
+    if (showAccountsSheet) {
+        AiAccountsModalSheet(
+            aiSettings = aiSettings,
+            onDismiss = { showAccountsSheet = false },
+            onSelectProvider = onSelectAiProvider,
+            onConnectGoogleAccount = onConnectGoogleAccount,
+            onDisconnectGoogleAccount = onDisconnectGoogleAccount,
+            onSaveProviderKey = onSaveProviderKey
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AiAccountsModalSheet(
+    aiSettings: AiAccountSettings,
+    onDismiss: () -> Unit,
+    onSelectProvider: (AiProvider) -> Unit,
+    onConnectGoogleAccount: (String, String) -> Unit,
+    onDisconnectGoogleAccount: () -> Unit,
+    onSaveProviderKey: (AiProvider, String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var geminiKeyInput by remember(aiSettings.personalGeminiKey) { mutableStateOf(aiSettings.personalGeminiKey) }
+    var openaiKeyInput by remember(aiSettings.openaiKey) { mutableStateOf(aiSettings.openaiKey) }
+    var deepseekKeyInput by remember(aiSettings.deepseekKey) { mutableStateOf(aiSettings.deepseekKey) }
+    var googleAuthLoading by remember { mutableStateOf(false) }
+    var googleAuthMessage by remember { mutableStateOf<String?>(null) }
+
+    fun openUrl(url: String) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            context.startActivity(intent)
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("حساب‌های هوش مصنوعی مربی", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "می‌توانید از جمنای آماده کلیک فیت استفاده کنید یا حساب جیمیل، کلید شخصی جمنای، اکانت OpenAI (ChatGPT) یا DeepSeek خودتان را متصل کنید.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            // Google / Gmail Sign-In Card
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("اتصال به حساب جیمیل (برای جمنای)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (aiSettings.googleEmail.isNotBlank()) {
+                        Text(
+                            text = "متصل به: ${aiSettings.googleDisplayName} (${aiSettings.googleEmail})",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = StatusSuccess,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = onDisconnectGoogleAccount) {
+                                Text("قطع اتصال جیمیل")
+                            }
+                            Button(onClick = { openUrl(AiProvider.GEMINI_PERSONAL.portalUrl) }) {
+                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("دریافت کلید جمنای")
+                            }
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                googleAuthLoading = true
+                                googleAuthMessage = null
+                                scope.launch {
+                                    val res = GoogleAiAuthHelper.signInWithGoogle(context)
+                                    googleAuthLoading = false
+                                    res.onSuccess { acc ->
+                                        onConnectGoogleAccount(acc.email, acc.displayName)
+                                        googleAuthMessage = "جیمیل ${acc.email} با موفقیت متصل شد."
+                                    }.onFailure { err ->
+                                        googleAuthMessage = err.message
+                                    }
+                                }
+                            },
+                            enabled = !googleAuthLoading,
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("connect_gmail_button")
+                        ) {
+                            if (googleAuthLoading) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                                Spacer(Modifier.width(8.dp))
+                                Text("در حال اتصال به جیمیل...")
+                            } else {
+                                Icon(Icons.Filled.AccountCircle, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("ورود / اتصال با اکانت جیمیل")
+                            }
+                        }
+                    }
+                    if (!googleAuthMessage.isNullOrBlank()) {
+                        Text(googleAuthMessage!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+
+            Text("انتخاب موتور هوش مصنوعی فعال:", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(AiProvider.entries) { provider ->
+                    FilterChip(
+                        selected = aiSettings.provider == provider,
+                        onClick = { onSelectProvider(provider) },
+                        label = { Text(provider.shortTitleFa) },
+                        modifier = Modifier.testTag("select_provider_${provider.name.lowercase()}")
+                    )
+                }
+            }
+
+            // Personal Gemini Key + Portal
+            ProviderKeyCard(
+                provider = AiProvider.GEMINI_PERSONAL,
+                isActive = aiSettings.provider == AiProvider.GEMINI_PERSONAL,
+                keyText = geminiKeyInput,
+                onKeyChange = { geminiKeyInput = it },
+                onSaveKey = { onSaveProviderKey(AiProvider.GEMINI_PERSONAL, geminiKeyInput) },
+                onOpenPortal = { openUrl(AiProvider.GEMINI_PERSONAL.portalUrl) },
+                onSelect = { onSelectProvider(AiProvider.GEMINI_PERSONAL) }
+            )
+
+            // OpenAI ChatGPT Key + Portal
+            ProviderKeyCard(
+                provider = AiProvider.OPENAI_CHATGPT,
+                isActive = aiSettings.provider == AiProvider.OPENAI_CHATGPT,
+                keyText = openaiKeyInput,
+                onKeyChange = { openaiKeyInput = it },
+                onSaveKey = { onSaveProviderKey(AiProvider.OPENAI_CHATGPT, openaiKeyInput) },
+                onOpenPortal = { openUrl(AiProvider.OPENAI_CHATGPT.portalUrl) },
+                onSelect = { onSelectProvider(AiProvider.OPENAI_CHATGPT) }
+            )
+
+            // DeepSeek Key + Portal
+            ProviderKeyCard(
+                provider = AiProvider.DEEPSEEK,
+                isActive = aiSettings.provider == AiProvider.DEEPSEEK,
+                keyText = deepseekKeyInput,
+                onKeyChange = { deepseekKeyInput = it },
+                onSaveKey = { onSaveProviderKey(AiProvider.DEEPSEEK, deepseekKeyInput) },
+                onOpenPortal = { openUrl(AiProvider.DEEPSEEK.portalUrl) },
+                onSelect = { onSelectProvider(AiProvider.DEEPSEEK) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProviderKeyCard(
+    provider: AiProvider,
+    isActive: Boolean,
+    keyText: String,
+    onKeyChange: (String) -> Unit,
+    onSaveKey: () -> Unit,
+    onOpenPortal: () -> Unit,
+    onSelect: () -> Unit
+) {
+    Surface(
+        onClick = onSelect,
+        shape = RoundedCornerShape(16.dp),
+        color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+            width = if (isActive) 1.5.dp else 1.dp,
+            color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        )
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(provider.titleFa, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(provider.registerHintFa, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = onOpenPortal) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("ورود / ثبت‌نام")
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = keyText,
+                    onValueChange = onKeyChange,
+                    placeholder = { Text("کلید API ${provider.shortTitleFa} را وارد کنید") },
+                    leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = onSaveKey,
+                    modifier = Modifier.height(50.dp)
+                ) {
+                    Text("ذخیره")
+                }
+            }
         }
     }
 }

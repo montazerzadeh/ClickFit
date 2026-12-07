@@ -8,10 +8,40 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.AiProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "clickfit_prefs")
+
+data class AiAccountSettings(
+    val provider: AiProvider = AiProvider.GEMINI_BUILTIN,
+    val googleEmail: String = "",
+    val googleDisplayName: String = "",
+    val personalGeminiKey: String = "",
+    val openaiKey: String = "",
+    val deepseekKey: String = ""
+) {
+    fun activeKeyForSelected(): String = when (provider) {
+        AiProvider.GEMINI_BUILTIN -> ""
+        AiProvider.GEMINI_PERSONAL -> personalGeminiKey.trim()
+        AiProvider.OPENAI_CHATGPT -> openaiKey.trim()
+        AiProvider.DEEPSEEK -> deepseekKey.trim()
+    }
+
+    fun statusBadgeFa(): String = when (provider) {
+        AiProvider.GEMINI_BUILTIN -> "جمنای آماده کلیک فیت"
+        AiProvider.GEMINI_PERSONAL -> if (googleEmail.isNotBlank()) {
+            "جمنای (${googleEmail.substringBefore('@')})"
+        } else if (personalGeminiKey.isNotBlank()) {
+            "جمنای با کلید شخصی"
+        } else {
+            "جمنای + جیمیل (کلید تنظیم نشده)"
+        }
+        AiProvider.OPENAI_CHATGPT -> if (openaiKey.isNotBlank()) "ChatGPT متصل" else "ChatGPT (نیاز به کلید)"
+        AiProvider.DEEPSEEK -> if (deepseekKey.isNotBlank()) "DeepSeek متصل" else "DeepSeek (نیاز به کلید)"
+    }
+}
 
 enum class AppAccentTheme(
     val id: String,
@@ -111,6 +141,13 @@ class ThemePreferences(private val context: Context) {
     private val waterCupsKey = intPreferencesKey("daily_water_cups")
     private val waterDateKey = stringPreferencesKey("daily_water_date")
 
+    private val aiProviderKey = stringPreferencesKey("ai_provider")
+    private val googleEmailKey = stringPreferencesKey("ai_google_email")
+    private val googleNameKey = stringPreferencesKey("ai_google_name")
+    private val personalGeminiKeyPref = stringPreferencesKey("ai_personal_gemini_key")
+    private val openaiKeyPref = stringPreferencesKey("ai_openai_key")
+    private val deepseekKeyPref = stringPreferencesKey("ai_deepseek_key")
+
     val selectedTheme: Flow<AppAccentTheme> = context.dataStore.data.map { prefs ->
         AppAccentTheme.fromId(prefs[themeKey])
     }
@@ -126,6 +163,17 @@ class ThemePreferences(private val context: Context) {
 
     val waterCupsToday: Flow<Pair<String, Int>> = context.dataStore.data.map { prefs ->
         (prefs[waterDateKey] ?: "") to (prefs[waterCupsKey] ?: 0)
+    }
+
+    val aiAccountSettings: Flow<AiAccountSettings> = context.dataStore.data.map { prefs ->
+        AiAccountSettings(
+            provider = AiProvider.safeValueOf(prefs[aiProviderKey]),
+            googleEmail = prefs[googleEmailKey] ?: "",
+            googleDisplayName = prefs[googleNameKey] ?: "",
+            personalGeminiKey = prefs[personalGeminiKeyPref] ?: "",
+            openaiKey = prefs[openaiKeyPref] ?: "",
+            deepseekKey = prefs[deepseekKeyPref] ?: ""
+        )
     }
 
     suspend fun setAccentTheme(theme: AppAccentTheme) {
@@ -154,6 +202,44 @@ class ThemePreferences(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[waterDateKey] = dateKey
             prefs[waterCupsKey] = cups.coerceIn(0, 24)
+        }
+    }
+
+    suspend fun setAiProvider(provider: AiProvider) {
+        context.dataStore.edit { prefs ->
+            prefs[aiProviderKey] = provider.name
+        }
+    }
+
+    suspend fun setGoogleAiAccount(email: String, displayName: String) {
+        context.dataStore.edit { prefs ->
+            prefs[googleEmailKey] = email
+            prefs[googleNameKey] = displayName
+            if (email.isNotBlank()) {
+                prefs[aiProviderKey] = AiProvider.GEMINI_PERSONAL.name
+            }
+        }
+    }
+
+    suspend fun clearGoogleAiAccount() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(googleEmailKey)
+            prefs.remove(googleNameKey)
+        }
+    }
+
+    suspend fun setProviderApiKey(provider: AiProvider, apiKey: String) {
+        val clean = apiKey.trim()
+        context.dataStore.edit { prefs ->
+            when (provider) {
+                AiProvider.GEMINI_PERSONAL -> prefs[personalGeminiKeyPref] = clean
+                AiProvider.OPENAI_CHATGPT -> prefs[openaiKeyPref] = clean
+                AiProvider.DEEPSEEK -> prefs[deepseekKeyPref] = clean
+                AiProvider.GEMINI_BUILTIN -> Unit
+            }
+            if (clean.isNotBlank() && provider != AiProvider.GEMINI_BUILTIN) {
+                prefs[aiProviderKey] = provider.name
+            }
         }
     }
 }

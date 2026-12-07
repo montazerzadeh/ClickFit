@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.AiAccountSettings
 import com.example.data.ai.AiFitnessCoachService
 import com.example.data.ai.ExerciseLookupResult
 import com.example.data.ai.FormAnalysisResult
@@ -44,7 +45,7 @@ class AiCoachViewModel(
         listOf(
             ChatMessageItem(
                 isUser = false,
-                text = "سلام قهرمان! من مربی هوشمند کلیک فیت هستم. می‌تونم بر اساس تیپ بدنی، سوابق تمرین و هدفت، برنامه تمرینی با سیستم‌های FST-7، دراپ‌ست، سوپرست یا رست‌پاز برات تنظیم کنم، رژیم غذایی بچینم یا فرم حرکتت رو از روی ویدیو اصلاح کنم!"
+                text = "سلام قهرمان! من مربی هوشمند کلیک فیت هستم. می‌تونم با جمنای، جیمیل شخصی، ChatGPT یا DeepSeek بر اساس تیپ بدنی و هدفت برنامه بسازم، رژیم بچینم یا فرم حرکتت رو اصلاح کنم!"
             )
         )
     )
@@ -68,7 +69,8 @@ class AiCoachViewModel(
     fun sendChatMessage(
         message: String,
         profile: UserProfile?,
-        recentSessions: List<WorkoutSessionLog>
+        recentSessions: List<WorkoutSessionLog>,
+        aiSettings: AiAccountSettings = AiAccountSettings()
     ) {
         val clean = message.trim()
         if (clean.isBlank() || _isChatStreaming.value) return
@@ -88,7 +90,7 @@ class AiCoachViewModel(
         viewModelScope.launch {
             try {
                 var finalReply = ""
-                aiService.streamCoachChat(historyPairs, clean, profile, recentSessions)
+                aiService.streamCoachChat(historyPairs, clean, profile, recentSessions, aiSettings)
                     .collect { partial ->
                         finalReply = partial
                         _chatMessages.update { list ->
@@ -131,7 +133,8 @@ class AiCoachViewModel(
         daysCount: Int,
         experience: DifficultyLevel,
         notesPrompt: String,
-        recentSessions: List<WorkoutSessionLog>
+        recentSessions: List<WorkoutSessionLog>,
+        aiSettings: AiAccountSettings = AiAccountSettings()
     ) {
         viewModelScope.launch {
             _generatedProgramState.value = AiTaskState.Loading
@@ -141,7 +144,8 @@ class AiCoachViewModel(
                     daysCount = daysCount,
                     experience = experience,
                     notesPrompt = notesPrompt,
-                    recentSessions = recentSessions
+                    recentSessions = recentSessions,
+                    aiSettings = aiSettings
                 )
                 _generatedProgramState.value = AiTaskState.Success(program)
             } catch (e: TimeoutCancellationException) {
@@ -159,12 +163,13 @@ class AiCoachViewModel(
         profile: UserProfile?,
         targetCalories: Int,
         dateKey: String,
-        preferenceNote: String
+        preferenceNote: String,
+        aiSettings: AiAccountSettings = AiAccountSettings()
     ) {
         viewModelScope.launch {
             _generatedMealsState.value = AiTaskState.Loading
             try {
-                val meals = aiService.generateDailyMealPlan(profile, targetCalories, dateKey, preferenceNote)
+                val meals = aiService.generateDailyMealPlan(profile, targetCalories, dateKey, preferenceNote, aiSettings)
                 _generatedMealsState.value = AiTaskState.Success(meals)
             } catch (e: TimeoutCancellationException) {
                 _generatedMealsState.value = AiTaskState.Error("زمان تولید رژیم غذایی تمام شد.")
@@ -177,11 +182,16 @@ class AiCoachViewModel(
         }
     }
 
-    fun analyzeVideoForm(context: Context, videoUri: Uri, exerciseName: String) {
+    fun analyzeVideoForm(
+        context: Context,
+        videoUri: Uri,
+        exerciseName: String,
+        aiSettings: AiAccountSettings = AiAccountSettings()
+    ) {
         viewModelScope.launch {
             _formAnalysisState.value = AiTaskState.Loading
             try {
-                val result = aiService.analyzeExerciseVideoForm(context, videoUri, exerciseName)
+                val result = aiService.analyzeExerciseVideoForm(context, videoUri, exerciseName, aiSettings)
                 _formAnalysisState.value = AiTaskState.Success(result)
             } catch (e: TimeoutCancellationException) {
                 _formAnalysisState.value = AiTaskState.Error("زمان تحلیل ویدیو تمام شد. کلیپ کوتاه‌تری امتحان کنید.")
@@ -194,12 +204,15 @@ class AiCoachViewModel(
         }
     }
 
-    fun findExerciseAndDemo(query: String) {
+    fun findExerciseAndDemo(
+        query: String,
+        aiSettings: AiAccountSettings = AiAccountSettings()
+    ) {
         if (query.isBlank()) return
         viewModelScope.launch {
             _exerciseLookupState.value = AiTaskState.Loading
             try {
-                val result = aiService.findExerciseWithDemo(query.trim())
+                val result = aiService.findExerciseWithDemo(query.trim(), aiSettings)
                 _exerciseLookupState.value = AiTaskState.Success(result)
             } catch (e: TimeoutCancellationException) {
                 _exerciseLookupState.value = AiTaskState.Error("جستجوی حرکت با تاخیر مواجه شد.")

@@ -50,10 +50,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.AthleteTier
 import com.example.data.model.FitnessGoal
 import com.example.data.model.Gender
 import com.example.ui.components.RadinCard
-import com.example.ui.theme.StatusCyan
 
 @Composable
 fun OnboardingScreen(
@@ -65,7 +65,8 @@ fun OnboardingScreen(
         weightKg: Double,
         gender: Gender,
         goal: FitnessGoal,
-        preferredDaysPerWeek: Int
+        preferredDaysPerWeek: Int,
+        athleteTier: AthleteTier
     ) -> Unit
 ) {
     var firstName by remember { mutableStateOf("") }
@@ -76,6 +77,7 @@ fun OnboardingScreen(
     var gender by remember { mutableStateOf(Gender.MALE) }
     var goal by remember { mutableStateOf(FitnessGoal.BULK) }
     var preferredDays by remember { mutableIntStateOf(4) }
+    var athleteTier by remember { mutableStateOf(AthleteTier.INTERMEDIATE) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
     Box(
@@ -285,6 +287,21 @@ fun OnboardingScreen(
                         }
                     }
 
+                    Text(
+                        "سطح تجربه بدنسازی (تنظیم هوشمند وزنه و حجم تمرین)",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        AthleteTier.entries.forEach { tier ->
+                            FilterChip(
+                                selected = athleteTier == tier,
+                                onClick = { athleteTier = tier },
+                                label = { Text(tier.titleFa, maxLines = 1) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
                     if (!validationError.isNullOrBlank()) {
                         Text(
                             text = validationError!!,
@@ -317,7 +334,7 @@ fun OnboardingScreen(
                                     validationError = "لطفاً وزن معتبر (۳۰ تا ۲۸۰ کیلوگرم) وارد کنید."
                                 }
                                 else -> {
-                                    onCompleteOnboarding(fn, ln, age, height, weight, gender, goal, preferredDays)
+                                    onCompleteOnboarding(fn, ln, age, height, weight, gender, goal, preferredDays, athleteTier)
                                 }
                             }
                         },

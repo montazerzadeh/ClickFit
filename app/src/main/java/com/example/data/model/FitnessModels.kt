@@ -32,6 +32,90 @@ enum class DifficultyLevel(val titleFa: String) {
     }
 }
 
+enum class AthleteTier(
+    val titleFa: String,
+    val subtitleFa: String,
+    val weightMultiplier: Double,
+    val baseSets: Long,
+    val exercisesPerDay: Int,
+    val defaultReps: String
+) {
+    BEGINNER(
+        titleFa = "مبتدی",
+        subtitleFa = "۳ تا ۴ حرکت • ۳ ست • وزنه سبک • ۱۵ تکرار",
+        weightMultiplier = 0.55,
+        baseSets = 3L,
+        exercisesPerDay = 3,
+        defaultReps = "15"
+    ),
+    INTERMEDIATE(
+        titleFa = "متوسط",
+        subtitleFa = "۴ تا ۵ حرکت • ۳ تا ۴ ست • وزنه متعادل • ۱۵ تکرار",
+        weightMultiplier = 0.80,
+        baseSets = 4L,
+        exercisesPerDay = 4,
+        defaultReps = "15"
+    ),
+    SEMI_PRO(
+        titleFa = "نیمه‌حرفه‌ای",
+        subtitleFa = "۵ تا ۶ حرکت • ۴ ست • وزنه سنگین + سوپرست و دراپ‌ست",
+        weightMultiplier = 1.05,
+        baseSets = 4L,
+        exercisesPerDay = 5,
+        defaultReps = "15"
+    ),
+    ADVANCED(
+        titleFa = "حرفه‌ای",
+        subtitleFa = "۶ حرکت • ۴ تا ۵ ست • حداکثر وزنه + FST-7، سوپرست و RP",
+        weightMultiplier = 1.30,
+        baseSets = 5L,
+        exercisesPerDay = 6,
+        defaultReps = "15"
+    );
+
+    companion object {
+        fun safeValueOf(raw: String?): AthleteTier =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: INTERMEDIATE
+    }
+}
+
+enum class AiProvider(
+    val titleFa: String,
+    val shortTitleFa: String,
+    val portalUrl: String,
+    val registerHintFa: String
+) {
+    GEMINI_BUILTIN(
+        titleFa = "جمنای آماده (کلیک فیت)",
+        shortTitleFa = "جمنای آماده",
+        portalUrl = "https://aistudio.google.com/apikey",
+        registerHintFa = "بدون نیاز به کلید؛ متصل به جمنای ابری کلیک فیت"
+    ),
+    GEMINI_PERSONAL(
+        titleFa = "جمنای با حساب جیمیل / کلید شخصی",
+        shortTitleFa = "جمنای + جیمیل",
+        portalUrl = "https://aistudio.google.com/apikey",
+        registerHintFa = "اتصال جیمیل یا وارد کردن کلید شخصی Google AI Studio"
+    ),
+    OPENAI_CHATGPT(
+        titleFa = "چت‌جی‌پی‌تی (OpenAI)",
+        shortTitleFa = "ChatGPT",
+        portalUrl = "https://platform.openai.com/api-keys",
+        registerHintFa = "ورود یا ثبت‌نام در OpenAI و دریافت کلید API"
+    ),
+    DEEPSEEK(
+        titleFa = "دیپ‌سیک (DeepSeek)",
+        shortTitleFa = "DeepSeek",
+        portalUrl = "https://platform.deepseek.com/api_keys",
+        registerHintFa = "ورود یا ثبت‌نام در DeepSeek و دریافت کلید API"
+    );
+
+    companion object {
+        fun safeValueOf(raw: String?): AiProvider =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: GEMINI_BUILTIN
+    }
+}
+
 enum class TrainingSystem(
     val titleFa: String,
     val badgeFa: String,
@@ -211,6 +295,7 @@ data class UserProfile(
     val activityLevel: String = ActivityLevel.ACTIVE.name,
     val somatotype: String = Somatotype.MESOMORPH.name,
     val goal: String = FitnessGoal.BULK.name,
+    val athleteTier: String = AthleteTier.INTERMEDIATE.name,
     val selectedThemeId: String = "violet",
     val onboardingCompleted: Boolean = false,
     val createdAtMs: Long = System.currentTimeMillis(),
@@ -229,9 +314,16 @@ data class ProgramExercise(
     val muscleGroup: String = MuscleGroup.CHEST.name,
     val difficulty: String = DifficultyLevel.INTERMEDIATE.name,
     val trainingSystem: String = TrainingSystem.STANDARD.name,
+    val supersetPartnerId: String = "",
     val supersetPartnerName: String = "",
+    val supersetPartnerMuscle: String = "",
+    val supersetPartnerImageUrl: String = "",
+    val supersetPartnerSecondaryUrl: String = "",
+    val supersetPartnerInstructions: String = "",
+    val supersetPartnerWeightKg: Double = 15.0,
+    val supersetPartnerReps: String = "15",
     val sets: Long = 4L,
-    val reps: String = "10-12",
+    val reps: String = "15",
     val weightKg: Double = 20.0,
     val restSeconds: Long = 90L,
     val dropSteps: Long = 2L,

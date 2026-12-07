@@ -1,5 +1,6 @@
 package com.example.data.catalog
 
+import com.example.data.model.AthleteTier
 import com.example.data.model.DifficultyLevel
 import com.example.data.model.MuscleGroup
 import com.example.data.model.ProgramExercise
@@ -14,6 +15,7 @@ import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
 import retrofit2.http.Query
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 private const val FREE_EXERCISE_DB_BASE =
     "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/"
@@ -78,10 +80,33 @@ data class ExerciseTemplate(
     val instructionsFa: String,
     val imageUrls: List<String>
 ) {
+    fun smartDefaultWeightKg(tier: AthleteTier = AthleteTier.INTERMEDIATE): Double {
+        val en = nameEn.lowercase()
+        val eq = equipmentFa.lowercase()
+        if ("وزن بدن" in eq || "pushup" in en || "plank" in en || "leg raise" in en || "dips" in en) {
+            return 0.0
+        }
+        val base = when {
+            "leg press" in en -> 100.0
+            "squat" in en || "deadlift" in en -> 60.0
+            "bench press" in en || "lat pulldown" in en || "barbell row" in en || "cable row" in en -> 45.0
+            "leg extension" in en -> 35.0
+            "dumbbell row" in en || "barbell curl" in en || "lying triceps" in en || "shoulder press" in en || "pushdown" in en -> 22.5
+            "incline dumbbell press" in en -> 20.0
+            else -> 12.5
+        }
+        val scaled = base * tier.weightMultiplier
+        val rounded = ((scaled / 2.5).roundToInt() * 2.5).coerceAtLeast(2.5)
+        return rounded
+    }
+
     fun toProgramExercise(
         trainingSystem: TrainingSystem = TrainingSystem.STANDARD,
-        sets: Long = 4L,
-        weightKg: Double = 20.0
+        tier: AthleteTier = AthleteTier.INTERMEDIATE,
+        sets: Long = tier.baseSets,
+        weightKg: Double = smartDefaultWeightKg(tier),
+        reps: String = "15",
+        supersetPartner: ExerciseTemplate? = null
     ): ProgramExercise = ProgramExercise(
         exerciseId = id,
         nameFa = nameFa,
@@ -89,8 +114,16 @@ data class ExerciseTemplate(
         muscleGroup = muscleGroup.name,
         difficulty = difficulty.name,
         trainingSystem = trainingSystem.name,
+        supersetPartnerId = supersetPartner?.id.orEmpty(),
+        supersetPartnerName = supersetPartner?.nameFa.orEmpty(),
+        supersetPartnerMuscle = supersetPartner?.muscleGroup?.name.orEmpty(),
+        supersetPartnerImageUrl = supersetPartner?.imageUrls?.firstOrNull().orEmpty(),
+        supersetPartnerSecondaryUrl = supersetPartner?.imageUrls?.getOrNull(1).orEmpty(),
+        supersetPartnerInstructions = supersetPartner?.instructionsFa.orEmpty(),
+        supersetPartnerWeightKg = supersetPartner?.smartDefaultWeightKg(tier) ?: 0.0,
+        supersetPartnerReps = reps,
         sets = if (trainingSystem == TrainingSystem.FST7) 7L else sets,
-        reps = defaultReps,
+        reps = reps,
         weightKg = weightKg,
         restSeconds = trainingSystem.defaultRestSec.toLong(),
         demoImageUrl = imageUrls.firstOrNull().orEmpty(),

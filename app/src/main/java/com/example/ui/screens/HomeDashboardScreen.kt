@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.model.AthleteTier
 import com.example.data.model.Somatotype
 import com.example.data.model.SupplementEntry
 import com.example.data.model.UserProfile
@@ -70,6 +72,7 @@ import com.example.data.model.WorkoutProgram
 import com.example.data.model.WorkoutSessionLog
 import com.example.hardware.BleConnectionStatus
 import com.example.hardware.BleHeartRateState
+import com.example.ui.components.ProgramCreationChoiceSheet
 import com.example.ui.components.RadinCard
 import com.example.ui.theme.NumericDisplayFamily
 import com.example.ui.theme.StatusCyan
@@ -88,7 +91,8 @@ fun HomeDashboardScreen(
     bleState: BleHeartRateState,
     localAvatarUri: String?,
     onStartWorkout: (WorkoutProgram, WorkoutDay) -> Unit,
-    onCreateClassicProgram: (Int) -> Unit,
+    onCreateClassicProgram: (Int, AthleteTier) -> Unit,
+    onCreateManualProgram: (Int) -> Unit,
     onNavigatePrograms: () -> Unit,
     onNavigateNutrition: () -> Unit,
     onNavigateSupplements: () -> Unit,
@@ -98,11 +102,13 @@ fun HomeDashboardScreen(
     onNavigateProfileTheme: () -> Unit
 ) {
     val profile = (profileState as? UiState.Success)?.data
+    val userTier = AthleteTier.safeValueOf(profile?.athleteTier)
     val programs = (programsState as? UiState.Success)?.data.orEmpty()
     val sessions = (sessionsState as? UiState.Success)?.data.orEmpty()
     val supplements = (supplementsState as? UiState.Success)?.data.orEmpty()
     val activeProgram = programs.firstOrNull { it.activeFlag } ?: programs.firstOrNull()
     var selectedDayIndex by remember(activeProgram?.id) { mutableIntStateOf(0) }
+    var pendingChoiceDays by remember { mutableStateOf<Int?>(null) }
 
     val avatarToShow = localAvatarUri?.takeIf { it.isNotBlank() } ?: profile?.avatarUri.orEmpty()
     val takenSuppsCount = supplements.count { it.lastTakenDate == todayDateKey }
@@ -384,10 +390,13 @@ fun HomeDashboardScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 listOf(3, 4, 5, 6).forEach { days ->
                                     Button(
-                                        onClick = { onCreateClassicProgram(days) },
+                                        onClick = { pendingChoiceDays = days },
                                         shape = RoundedCornerShape(12.dp),
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                                        modifier = Modifier.weight(1f).height(48.dp)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("home_days_choice_$days")
                                     ) {
                                         Text(if (days == 4) "۴ روزه ★" else "$days روزه", style = MaterialTheme.typography.labelLarge)
                                     }
@@ -395,7 +404,7 @@ fun HomeDashboardScreen(
                             }
                             Spacer(Modifier.height(8.dp))
                             OutlinedButton(
-                                onClick = onNavigatePrograms,
+                                onClick = { onCreateManualProgram(4) },
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth().height(48.dp)
                             ) {
@@ -506,6 +515,23 @@ fun HomeDashboardScreen(
                 }
             }
         }
+    }
+
+    if (pendingChoiceDays != null) {
+        val chosenDays = pendingChoiceDays!!
+        ProgramCreationChoiceSheet(
+            daysCount = chosenDays,
+            defaultTier = userTier,
+            onDismiss = { pendingChoiceDays = null },
+            onChooseManual = {
+                pendingChoiceDays = null
+                onCreateManualProgram(chosenDays)
+            },
+            onChoosePresetTier = { tier ->
+                pendingChoiceDays = null
+                onCreateClassicProgram(chosenDays, tier)
+            }
+        )
     }
 }
 
