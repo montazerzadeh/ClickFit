@@ -1,0 +1,6 @@
+{
+  "name": "کلیک فیت",
+  "description": "برنامه جامع بدنسازی، مربی هوشمند هوش مصنوعی، تغذیه و پایش ساعت هوشمند",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

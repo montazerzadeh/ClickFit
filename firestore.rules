@@ -1,0 +1,243 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helper primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // Entity validation helpers
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             (!('avatarUri' in data) || (data.avatarUri is string && data.avatarUri.size() <= 500)) &&
+             data.age is int && data.age >= 10 && data.age <= 110 &&
+             data.gender in ['MALE', 'FEMALE'] &&
+             (data.heightCm is int || data.heightCm is float) && data.heightCm >= 100 && data.heightCm <= 250 &&
+             (data.weightKg is int || data.weightKg is float) && data.weightKg >= 25 && data.weightKg <= 350 &&
+             data.activityLevel in ['SEDENTARY', 'LIGHT', 'MODERATE', 'ACTIVE', 'ATHLETE'] &&
+             data.somatotype in ['ECTOMORPH', 'MESOMORPH', 'ENDOMORPH', 'UNKNOWN'] &&
+             data.goal in ['BULK', 'CUT', 'MAINTAIN'] &&
+             data.selectedThemeId is string && data.selectedThemeId.size() >= 1 && data.selectedThemeId.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkoutProgram(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             (!('goalFocus' in data) || (data.goalFocus is string && data.goalFocus.size() <= 80)) &&
+             data.daysPerWeek is int && data.daysPerWeek >= 1 && data.daysPerWeek <= 7 &&
+             data.days is list && data.days.size() >= 1 && data.days.size() <= 7 &&
+             data.activeFlag is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkoutSessionLog(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             (!('programId' in data) || (data.programId is string && data.programId.size() <= 128)) &&
+             data.programTitle is string && data.programTitle.size() >= 1 && data.programTitle.size() <= 100 &&
+             data.dayTitle is string && data.dayTitle.size() >= 1 && data.dayTitle.size() <= 100 &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400 &&
+             (data.totalVolumeKg is int || data.totalVolumeKg is float) && data.totalVolumeKg >= 0 && data.totalVolumeKg <= 500000 &&
+             data.totalSets is int && data.totalSets >= 0 && data.totalSets <= 500 &&
+             data.avgHeartRate is int && data.avgHeartRate >= 0 && data.avgHeartRate <= 250 &&
+             data.maxHeartRate is int && data.maxHeartRate >= 0 && data.maxHeartRate <= 250 &&
+             data.caloriesBurned is int && data.caloriesBurned >= 0 && data.caloriesBurned <= 10000 &&
+             data.muscleSetsMap is map && data.muscleSetsMap.size() <= 20 &&
+             data.quickNote is string && data.quickNote.size() <= 1000 &&
+             data.pumpRating is int && data.pumpRating >= 1 && data.pumpRating <= 5 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMealPlanEntry(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.mealSlot in ['BREAKFAST', 'SNACK_AM', 'LUNCH', 'PRE_WORKOUT', 'POST_WORKOUT', 'DINNER'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.calories is int && data.calories >= 0 && data.calories <= 10000 &&
+             data.proteinGrams is int && data.proteinGrams >= 0 && data.proteinGrams <= 1000 &&
+             data.carbsGrams is int && data.carbsGrams >= 0 && data.carbsGrams <= 2000 &&
+             data.fatsGrams is int && data.fatsGrams >= 0 && data.fatsGrams <= 1000 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+             data.loggedDate is string && data.loggedDate.size() >= 1 && data.loggedDate.size() <= 20 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBodyMetricEntry(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             (data.weightKg is int || data.weightKg is float) && data.weightKg >= 25 && data.weightKg <= 350 &&
+             (data.bodyFatPercent is int || data.bodyFatPercent is float) && data.bodyFatPercent >= 2 && data.bodyFatPercent <= 70 &&
+             (data.idealWeightKg is int || data.idealWeightKg is float) && data.idealWeightKg >= 25 && data.idealWeightKg <= 250 &&
+             (data.bmi is int || data.bmi is float) && data.bmi >= 8 && data.bmi <= 80 &&
+             data.somatotype in ['ECTOMORPH', 'MESOMORPH', 'ENDOMORPH', 'UNKNOWN'] &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCustomExercise(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.nameFa is string && data.nameFa.size() >= 1 && data.nameFa.size() <= 100 &&
+             (!('nameEn' in data) || (data.nameEn is string && data.nameEn.size() <= 100)) &&
+             data.muscleGroup is string && data.muscleGroup.size() >= 1 && data.muscleGroup.size() <= 40 &&
+             data.difficulty in ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] &&
+             (!('equipment' in data) || (data.equipment is string && data.equipment.size() <= 60)) &&
+             (!('instructions' in data) || (data.instructions is string && data.instructions.size() <= 1000)) &&
+             (!('demoImageUrl' in data) || (data.demoImageUrl is string && data.demoImageUrl.size() <= 500)) &&
+             (!('demoSecondaryUrl' in data) || (data.demoSecondaryUrl is string && data.demoSecondaryUrl.size() <= 500)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // User root document & subcollections
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'age', 'gender', 'heightCm', 'weightKg', 'activityLevel', 'somatotype', 'goal', 'selectedThemeId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'avatarUri', 'age', 'gender', 'heightCm', 'weightKg', 'activityLevel', 'somatotype', 'goal', 'selectedThemeId', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarUri', 'age', 'gender', 'heightCm', 'weightKg', 'activityLevel', 'somatotype', 'goal', 'selectedThemeId', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /programs/{programId} {
+        allow get: if isOwner(userId) && isValidId(programId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(programId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'daysPerWeek', 'days', 'activeFlag', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'goalFocus', 'daysPerWeek', 'days', 'activeFlag', 'createdAt', 'updatedAt']) &&
+                         isValidWorkoutProgram(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(programId) &&
+                         isValidWorkoutProgram(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'goalFocus', 'daysPerWeek', 'days', 'activeFlag', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(programId);
+      }
+
+      match /sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         incoming().keys().hasAll(['userId', 'programTitle', 'dayTitle', 'durationSeconds', 'totalVolumeKg', 'totalSets', 'avgHeartRate', 'maxHeartRate', 'caloriesBurned', 'muscleSetsMap', 'quickNote', 'pumpRating', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'programId', 'programTitle', 'dayTitle', 'durationSeconds', 'totalVolumeKg', 'totalSets', 'avgHeartRate', 'maxHeartRate', 'caloriesBurned', 'muscleSetsMap', 'quickNote', 'pumpRating', 'createdAt', 'updatedAt']) &&
+                         isValidWorkoutSessionLog(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         isValidWorkoutSessionLog(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['quickNote', 'pumpRating', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(sessionId);
+      }
+
+      match /meals/{mealId} {
+        allow get: if isOwner(userId) && isValidId(mealId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(mealId) &&
+                         incoming().keys().hasAll(['userId', 'mealSlot', 'title', 'calories', 'proteinGrams', 'carbsGrams', 'fatsGrams', 'loggedDate', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'mealSlot', 'title', 'calories', 'proteinGrams', 'carbsGrams', 'fatsGrams', 'notes', 'loggedDate', 'createdAt', 'updatedAt']) &&
+                         isValidMealPlanEntry(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(mealId) &&
+                         isValidMealPlanEntry(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['mealSlot', 'title', 'calories', 'proteinGrams', 'carbsGrams', 'fatsGrams', 'notes', 'loggedDate', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(mealId);
+      }
+
+      match /metrics/{metricId} {
+        allow get: if isOwner(userId) && isValidId(metricId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(metricId) &&
+                         incoming().keys().hasAll(['userId', 'weightKg', 'bodyFatPercent', 'idealWeightKg', 'bmi', 'somatotype', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'weightKg', 'bodyFatPercent', 'idealWeightKg', 'bmi', 'somatotype', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidBodyMetricEntry(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(metricId) &&
+                         isValidBodyMetricEntry(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['weightKg', 'bodyFatPercent', 'idealWeightKg', 'bmi', 'somatotype', 'notes', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(metricId);
+      }
+
+      match /custom_exercises/{exerciseId} {
+        allow get: if isOwner(userId) && isValidId(exerciseId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(exerciseId) &&
+                         incoming().keys().hasAll(['userId', 'nameFa', 'muscleGroup', 'difficulty', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'nameFa', 'nameEn', 'muscleGroup', 'difficulty', 'equipment', 'instructions', 'demoImageUrl', 'demoSecondaryUrl', 'createdAt', 'updatedAt']) &&
+                         isValidCustomExercise(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(exerciseId) &&
+                         isValidCustomExercise(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['nameFa', 'nameEn', 'muscleGroup', 'difficulty', 'equipment', 'instructions', 'demoImageUrl', 'demoSecondaryUrl', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(exerciseId);
+      }
+    }
+  }
+}

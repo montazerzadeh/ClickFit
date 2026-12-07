@@ -1,0 +1,145 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated athlete profile, biometrics, somatotype, goal, and theme preference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Athlete display name." },
+        "avatarUri": { "type": "string", "description": "Local or gallery photo URI for profile picture." },
+        "age": { "type": "integer", "description": "Age in years." },
+        "gender": { "type": "string", "enum": ["MALE", "FEMALE"] },
+        "heightCm": { "type": "number", "description": "Height in centimeters." },
+        "weightKg": { "type": "number", "description": "Weight in kilograms." },
+        "activityLevel": { "type": "string", "enum": ["SEDENTARY", "LIGHT", "MODERATE", "ACTIVE", "ATHLETE"] },
+        "somatotype": { "type": "string", "enum": ["ECTOMORPH", "MESOMORPH", "ENDOMORPH", "UNKNOWN"] },
+        "goal": { "type": "string", "enum": ["BULK", "CUT", "MAINTAIN"] },
+        "selectedThemeId": { "type": "string", "description": "Active color palette identifier." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "age", "gender", "heightCm", "weightKg", "activityLevel", "somatotype", "goal", "selectedThemeId", "createdAt", "updatedAt"]
+    },
+    "WorkoutProgram": {
+      "title": "WorkoutProgram",
+      "description": "Multi-day custom bodybuilding program with exercises and pro training systems.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "goalFocus": { "type": "string" },
+        "daysPerWeek": { "type": "integer" },
+        "days": { "type": "array", "description": "List of WorkoutDay objects (max 7)." },
+        "activeFlag": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "daysPerWeek", "days", "activeFlag", "createdAt", "updatedAt"]
+    },
+    "WorkoutSessionLog": {
+      "title": "WorkoutSessionLog",
+      "description": "Completed workout log with volume, BLE heart rate telemetry, muscle sets, and post-workout notes.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "programId": { "type": "string" },
+        "programTitle": { "type": "string" },
+        "dayTitle": { "type": "string" },
+        "durationSeconds": { "type": "integer" },
+        "totalVolumeKg": { "type": "number" },
+        "totalSets": { "type": "integer" },
+        "avgHeartRate": { "type": "integer" },
+        "maxHeartRate": { "type": "integer" },
+        "caloriesBurned": { "type": "integer" },
+        "muscleSetsMap": { "type": "object" },
+        "quickNote": { "type": "string" },
+        "pumpRating": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "programTitle", "dayTitle", "durationSeconds", "totalVolumeKg", "totalSets", "avgHeartRate", "maxHeartRate", "caloriesBurned", "muscleSetsMap", "quickNote", "pumpRating", "createdAt", "updatedAt"]
+    },
+    "MealPlanEntry": {
+      "title": "MealPlanEntry",
+      "description": "User meal entry with calories and macronutrient targets.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "mealSlot": { "type": "string", "enum": ["BREAKFAST", "SNACK_AM", "LUNCH", "PRE_WORKOUT", "POST_WORKOUT", "DINNER"] },
+        "title": { "type": "string" },
+        "calories": { "type": "integer" },
+        "proteinGrams": { "type": "integer" },
+        "carbsGrams": { "type": "integer" },
+        "fatsGrams": { "type": "integer" },
+        "notes": { "type": "string" },
+        "loggedDate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "mealSlot", "title", "calories", "proteinGrams", "carbsGrams", "fatsGrams", "loggedDate", "createdAt", "updatedAt"]
+    },
+    "BodyMetricEntry": {
+      "title": "BodyMetricEntry",
+      "description": "Body composition and ideal weight test snapshot over time.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "weightKg": { "type": "number" },
+        "bodyFatPercent": { "type": "number" },
+        "idealWeightKg": { "type": "number" },
+        "bmi": { "type": "number" },
+        "somatotype": { "type": "string", "enum": ["ECTOMORPH", "MESOMORPH", "ENDOMORPH", "UNKNOWN"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "weightKg", "bodyFatPercent", "idealWeightKg", "bmi", "somatotype", "createdAt", "updatedAt"]
+    },
+    "CustomExercise": {
+      "title": "CustomExercise",
+      "description": "User-saved or AI-discovered exercise with muscle category, level, and demonstration image URLs.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "nameFa": { "type": "string" },
+        "nameEn": { "type": "string" },
+        "muscleGroup": { "type": "string" },
+        "difficulty": { "type": "string", "enum": ["BEGINNER", "INTERMEDIATE", "ADVANCED"] },
+        "equipment": { "type": "string" },
+        "instructions": { "type": "string" },
+        "demoImageUrl": { "type": "string" },
+        "demoSecondaryUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "nameFa", "muscleGroup", "difficulty", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Authenticated user's profile and preferences."
+    },
+    "/users/{userId}/programs/{programId}": {
+      "schema": { "$ref": "WorkoutProgram" },
+      "description": "Custom multi-day bodybuilding programs."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "WorkoutSessionLog" },
+      "description": "Completed workout history logs with telemetry and post-workout notes."
+    },
+    "/users/{userId}/meals/{mealId}": {
+      "schema": { "$ref": "MealPlanEntry" },
+      "description": "User nutrition and meal plan entries."
+    },
+    "/users/{userId}/metrics/{metricId}": {
+      "schema": { "$ref": "BodyMetricEntry" },
+      "description": "Weight, BMI, ideal weight, and somatotype check-in history."
+    },
+    "/users/{userId}/custom_exercises/{exerciseId}": {
+      "schema": { "$ref": "CustomExercise" },
+      "description": "User-added and AI-matched exercises with demonstration GIF/image URLs."
+    }
+  }
+}
